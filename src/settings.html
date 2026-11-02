@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Desk Pet Settings</title>
+  <link rel="stylesheet" href="fonts.css" />
+  <link rel="stylesheet" href="settings.css" />
+</head>
+<body>
+  <div class="titlebar" data-tauri-drag-region><span data-tauri-drag-region>★ Desk Pet ★</span><span id="saved" class="saved"></span></div>
+  <main id="app">
+    <section class="hero" id="hero">
+      <div class="hero-pet" id="hero-pet"></div>
+      <div class="hero-text">
+        <label class="hero-label" for="pet-name">Your pet's name</label>
+        <input id="pet-name" class="hero-name" maxlength="24" spellcheck="false" autocomplete="off" />
+        <div class="hero-sub" id="hero-sub"></div>
+      </div>
+    </section>
+    <div id="sections"></div>
+    <footer class="foot">DESK PET v0.9 · everything stays on this computer</footer>
+  </main>
+  <script src="pixel.js"></script>
+  <script src="cosmetics.js"></script>
+  <script src="voice.js"></script>
+  <script src="settings.js"></script>
+</body>
+</html>

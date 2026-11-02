@@ -1,0 +1,8 @@
+node_modules/
+src-tauri/target/
+src-tauri/gen/
+build-log.txt
+src/fonts/*.woff2
+build-log*.txt
+.dp-*.zip
+.DS_Store
