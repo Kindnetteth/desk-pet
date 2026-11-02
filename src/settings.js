@@ -131,6 +131,7 @@ function fmtHave(lk) {
 }
 function petPicker() {
   const grid = h("div", { class: "pets" });
+  const lockedGrid = h("div", { class: "pets" });
   const current = window.PixelPet.resolve(s.species);
   // starters first, then in the order they unlock (easiest → hardest)
   const order = (id) => { const i = prog ? prog.pets.findIndex((x) => x.id === id) : -1; return i < 0 ? -1 : i; };
@@ -142,14 +143,14 @@ function petPicker() {
     const lk = lockOf(id), b = bondOf(id);
     const secret = !open && lk && lk.secret;
     const info = open
-      ? [h("div", { class: "bl" }, def.blurb), b ? h("div", { class: "bond" }, h("span", {}, `♥ ${b.level} · ${b.title}`), bar((b.into / b.need) * 100, "pink")) : null]
+      ? [b ? h("div", { class: "bond" }, h("span", {}, `♥ ${b.level} · ${b.title}`), bar((b.into / b.need) * 100, "pink")) : null]
       : [h("div", { class: "bl" }, secret ? "🔒 Secret. Keep bonding with your pets…" : "🔒 " + howToUnlock(id)),
          !secret && lk && lk.need > 1 ? h("div", { class: "bond" }, h("span", {}, `${fmtHave(lk)}`), bar((lk.have / lk.need) * 100)) : null];
     const card = h("button", { class: "petcard" + (current === id ? " on" : "") + (open ? "" : " locked") + (def.legendary ? " legendary" : ""), title: open ? def.blurb : secret ? "Secret" : howToUnlock(id) },
       pv, h("div", { class: "nm" }, open ? def.name : def.legendary ? "Legendary ???" : "???"), ...info.filter(Boolean));
     const sp = window.PixelPet.create(pv, id);
     sp.set({ mode: "sit" });
-    if (!open) { card.disabled = true; grid.append(card); continue; }
+    if (!open) { card.disabled = true; lockedGrid.append(card); continue; }
     card.addEventListener("mouseenter", () => sp.set({ mode: "walk", eyes: "happy" }));
     card.addEventListener("mouseleave", () => sp.set({ mode: "sit", eyes: "open" }));
     card.addEventListener("click", () => {
@@ -166,9 +167,10 @@ function petPicker() {
     grid.append(card);
   }
   const unlocked = Object.keys(PETS).filter(isUnlocked).length;
-  const sec = h("section", { class: "sec" }, h("h2", {}, `Pick your pet · ${unlocked}/${Object.keys(PETS).length}`), grid);
-  sec.append(h("div", { class: "card", style: "margin-top:18px" },
+  const sec = h("section", { class: "sec" }, h("h2", {}, `Your pets · ${unlocked}/${Object.keys(PETS).length}`), grid);
+  sec.append(h("div", { class: "card gap" },
     row("Surprise me", "Start with a random pet (from the ones you've unlocked) every time Desk Pet opens.", toggle("random_pet"))));
+  if (lockedGrid.children.length) sec.append(h("h3", {}, "Still to unlock"), lockedGrid);
   return sec;
 }
 
@@ -187,10 +189,10 @@ function progressSection() {
     grid.append(h("div", { class: "ach" + (a.unlocked ? " got" : ""), title: a.desc },
       h("div", { class: "ai" }, a.unlocked ? a.icon : "🔒"), h("div", { class: "an" }, a.name), h("div", { class: "ad" }, a.desc)));
   }
-  return h("section", { class: "sec" }, h("h2", {}, "Your level & achievements"),
-    h("div", { class: "card" }, h("div", { class: "row stack" }, head,
-      h("div", { class: "desc" }, "You earn XP by working (creative time counts double), finishing exports, focus sessions, streaks, petting and playing chase. Whatever pet is out earns the same XP as bond: each pet has its own bond level. Levels, bonds and achievements unlock new pets, and some take a while."))),
-    h("div", { style: "height:16px" }), grid);
+  return h("section", { class: "sec" }, h("h2", {}, "Your level"),
+    h("div", { class: "card" }, h("div", { class: "row stack" }, head)),
+    h("h3", {}, `Achievements · ${got}/${prog.achievements.length}`), grid,
+    h("p", { class: "note" }, "You earn XP by working (creative time counts double), finishing exports, focus sessions, streaks, petting and playing chase. Whatever pet is out earns the same XP as bond: each pet has its own bond level. Levels, bonds and achievements unlock new pets, and some take a while."));
 }
 
 function wardrobeSection() {
@@ -214,10 +216,10 @@ function wardrobeSection() {
   }
   const sea = C.seasonInfo();
   return h("section", { class: "sec" }, h("h2", {}, "Wardrobe"),
-    grid,
-    h("div", { class: "card", style: "margin-top:18px" },
+    h("div", { class: "card" },
       row(`Seasonal looks · now: ${sea.name}`, "Holiday hats on special days (witch hat, Santa hat, maple leaf on Canada Day…), plus falling leaves, snow or petals and seasonal colors in the speech bubbles. If you haven't picked a hat, your pet wears the season's.", toggle("seasonal", () => renderHero())),
-      row("Dress for the job", "Headphones in your music app, a director's beret while editing, an artist's beret for design, a hard hat for game dev.", toggle("work_outfits"))));
+      row("Dress for the job", "Headphones in your music app, a director's beret while editing, an artist's beret for design, a hard hat for game dev.", toggle("work_outfits"))),
+    h("h3", {}, "Hats"), grid);
 }
 
 const LEVEL_DESC = {
@@ -233,16 +235,16 @@ function behaviorSection() {
     h("div", { class: "ctl" }, seg("roam_level", [["chill", "Chill"], ["curious", "Curious"], ["explorer", "Explorer"]], (v) => (levelDesc.textContent = LEVEL_DESC[v]))));
   const setLevelVisible = (on) => (levelRow.style.display = on ? "" : "none");
   setLevelVisible(s.roam);
-  return section("Behavior",
+  return [section("Moving around",
     row("Wander around", "Lets your pet roam when you're not busy. It stays put while you edit or code, and turns to look at you when your mouse comes near.", toggle("roam", setLevelVisible)),
     levelRow,
     row("Size", null, seg("size", [["s", "Small"], ["m", "Medium"], ["l", "Large"]])),
+    dockRow(),
+  ), section("Talking & friends",
     chatRow(),
     row("Friends visit", "Your other pets drop by now and then to hang out: they chat about your day, race, nap or dance together, then head home. Not while you're deep in work. Right-click your pet → Invite to call one over.", select("visitors", [["off", "Never"], ["sometimes", "Sometimes"], ["often", "Often"]])),
-    dockRow(),
-    row("Celebrate finished exports", "Little party when a render, bounce or image lands in your export folders.", toggle("celebrate_exports")),
     row("Break reminders", "Nudges you after a long stretch with no break.", select("break_reminder_minutes", [[0, "Off"], [45, "After 45 min"], [60, "After 1 hour"], [90, "After 1.5 hours"], [120, "After 2 hours"]])),
-  );
+  )];
 }
 
 const CHAT_DESC = {
@@ -263,19 +265,24 @@ function dockRow() {
   const pill = h("span", { class: "pill" }, "Checking…");
   const btn = h("button", { class: "btn small" }, "Allow…");
   btn.addEventListener("click", () => invoke("ax_request"));
+  const hint = h("div", { class: "hint" }, "Switched on but still says Off? Remove Desk Pet from the list with “–”, then press Allow again.");
   const r = row("Perfect Dock landings",
-    "Lets your pet see exactly where your Dock starts and ends, so it lands right on it. macOS calls this “Accessibility”. Desk Pet only uses it to read the Dock's size and position. Already switched on but still says Off? Remove Desk Pet from the list with “–”, then press Allow again.",
+    ["Lets your pet see exactly where your Dock is, so it lands right on it. macOS calls this “Accessibility”. Desk Pet only reads the Dock's size and position.", hint],
     h("div", { class: "ctl" }, pill, btn));
   const refresh = async () => {
+    if (!r.isConnected && started) return clearInterval(timer);
+    started = true;
     let ok = null;
     try { ok = await invoke("ax_status"); } catch {}
     if (ok === null || ok === undefined) { r.style.display = "none"; return; }
     pill.className = ok ? "pill ok" : "pill warn";
     pill.textContent = ok ? "On" : "Off";
     btn.style.display = ok ? "none" : "";
+    hint.hidden = ok;
   };
+  let started = false;
   refresh();
-  setInterval(refresh, 2500);
+  const timer = setInterval(refresh, 2500);
   return r;
 }
 
@@ -318,6 +325,7 @@ function privacySection() {
       ctl);
     let wasAllowed = null;
     let refresh = async () => {
+      if (!permRow.isConnected && wasAllowed !== null) return clearInterval(timer);
       let ok = null;
       try { ok = await invoke("screen_permission"); } catch {}
       if (ok === null || ok === undefined) { permRow.style.display = "none"; return; }
@@ -343,12 +351,12 @@ function privacySection() {
     const first = refresh;
     refresh = async () => { await first(); if (wasAllowed === null) wasAllowed = pill.classList.contains("ok"); };
     refresh();
-    setInterval(refresh, 2500);
+    const timer = setInterval(refresh, 2500);
     rows.push(permRow);
   }
 
   rows.push(
-    row("Count me as away after", "No mouse or keyboard for this long and the pet takes a nap (and stops counting time).", select("idle_minutes", [[2, "2 min"], [5, "5 min"], [10, "10 min"], [15, "15 min"]])),
+    row("Count me as away after", "No mouse or keyboard for this long and the pet takes a nap (and stops counting time)." + (IS_MAC ? " A video playing in the front app counts as you being here." : ""), select("idle_minutes", [[2, "2 min"], [5, "5 min"], [10, "10 min"], [15, "15 min"]])),
     h("div", { class: "row stack" },
       h("div", { class: "txt" }, h("div", { class: "lbl" }, "Never track these apps"), h("div", { class: "desc" }, "Type an app name and press Enter.")),
       chipsEditor("ignore_apps", "+ Add app")),
@@ -373,9 +381,9 @@ function privacySection() {
   rows.push(row("Activity history", "Stored only on this computer, one small file per day.", clearBtn));
 
   const sec = section("Activity & privacy", ...rows);
-  sec.append(h("div", { class: "privacy" }, h("div", { style: "font-size:18px" }, "🔒"),
+  sec.insertBefore(h("div", { class: "privacy" }, h("div", { style: "font-size:18px" }, "🔒"),
     h("div", {}, h("b", {}, "What Desk Pet sees"),
-      "Which app is in front, its window title, and when you're idle. That's all. No screenshots, no keystrokes, no file contents. Nothing leaves your computer unless you click AI recap.")));
+      "Which app is in front, its window title, and when you're idle. That's all. No screenshots, no keystrokes, no file contents. Nothing leaves your computer unless you click AI recap.")), sec.children[1]);
   return sec;
 }
 
@@ -397,6 +405,7 @@ function foldersSection() {
     if (p && !s.watch_folders.includes(p)) { set("watch_folders", [...s.watch_folders, p]); render(); }
   });
   return section("Export celebrations",
+    row("Celebrate finished exports", "Little party when a render, bounce or image you made lands on your computer.", toggle("celebrate_exports")),
     row("Spot exports everywhere", "Finds finished renders, bounces and images in any of your folders and external drives, wherever you save them. It only celebrates files that match what you were just doing: a video after Premiere, a song after FL Studio, an image after Photoshop. Downloads, caches and previews are ignored.", toggle("watch_everywhere")),
     h("div", { class: "row stack" },
       h("div", { class: "txt" }, h("div", { class: "lbl" }, "Extra places"),
@@ -454,6 +463,56 @@ function generalSection() {
   );
 }
 
+// ---------------------------------------------------------------- tabs
+const TABS = [
+  ["pet", "Pet", () => [petPicker()]],
+  ["wardrobe", "Wardrobe", () => [wardrobeSection()]],
+  ["progress", "Progress", () => [progressSection() || h("div", { class: "empty" }, "Your progress shows up here once Desk Pet is running.")]],
+  ["behavior", "Behavior", () => behaviorSection()],
+  ["tracking", "Tracking", () => [privacySection(), foldersSection()]],
+  ["general", "General", () => [generalSection(), aiSection()]],
+];
+let tab = (() => { try { return localStorage.getItem("dp-settings-tab"); } catch { return null; } })();
+if (!TABS.some(([id]) => id === tab)) tab = "pet";
+
+function buildTabs() {
+  const nav = document.getElementById("tabs");
+  nav.innerHTML = "";
+  for (const [id, label] of TABS) {
+    const b = h("button", { class: "tab", role: "tab", id: "tab-" + id, "aria-controls": "panel-" + id }, label);
+    b.addEventListener("click", () => showTab(id));
+    nav.append(b);
+  }
+  nav.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    const i = TABS.findIndex(([id]) => id === tab);
+    const next = TABS[(i + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length][0];
+    showTab(next);
+    document.getElementById("tab-" + next).focus();
+  });
+}
+function buildPanels() {
+  const sections = document.getElementById("sections");
+  sections.innerHTML = "";
+  for (const [id, , build] of TABS)
+    sections.append(h("div", { class: "panel", id: "panel-" + id, role: "tabpanel", "aria-labelledby": "tab-" + id }, build().filter(Boolean)));
+  showTab(tab, true);
+}
+function showTab(id, keepScroll) {
+  tab = id;
+  try { localStorage.setItem("dp-settings-tab", id); } catch {}
+  for (const [t] of TABS) {
+    const on = t === id;
+    const b = document.getElementById("tab-" + t);
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-selected", String(on));
+    b.tabIndex = on ? 0 : -1;
+    document.getElementById("panel-" + t).hidden = !on;
+  }
+  document.getElementById("hero").hidden = id !== "pet";
+  if (!keepScroll) window.scrollTo(0, 0);
+}
+
 // ---------------------------------------------------------------- start
 (async () => {
   s = await invoke("get_settings");
@@ -464,15 +523,14 @@ function generalSection() {
   name.value = s.pet_name;
   name.addEventListener("input", () => { set("pet_name", name.value.trim() || PETS[window.PixelPet.resolve(s.species)].name); renderHero(); });
   renderHero();
-  const sections = document.getElementById("sections");
   try { prog = await invoke("get_progress"); } catch {}
   renderHero();
-  sections.append(...[progressSection(), petPicker(), wardrobeSection(), behaviorSection(), foldersSection(), privacySection(), aiSection(), generalSection()].filter(Boolean));
+  buildTabs();
+  buildPanels();
   if (T) T.event.listen("progress", async () => {
     try { prog = await invoke("get_progress"); } catch { return; }
     renderHero();
-    sections.innerHTML = "";
-    sections.append(...[progressSection(), petPicker(), wardrobeSection(), behaviorSection(), foldersSection(), privacySection(), aiSection(), generalSection()].filter(Boolean));
+    buildPanels();
   });
 })();
 

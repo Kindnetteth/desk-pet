@@ -106,6 +106,10 @@ html, body {
 #bubble-actions button:active { transform: translateY(2px); box-shadow: 0 -2px 0 0 var(--line), 0 2px 0 0 var(--line), -2px 0 0 0 var(--line), 2px 0 0 0 var(--line); }
 #bubble-actions button.on { background: var(--chip-on); color: var(--chip-on-ink); }
 #bubble-actions button.x { margin-left: auto; padding: 5px 6px 4px; }
+/* right-click menu: one item per line, like a game menu */
+#bubble-actions.menu { flex-direction: column; gap: 8px; margin-top: 12px; }
+#bubble-actions.menu button { text-align: left; padding: 7px 9px 6px; font-size: 14px; }
+#bubble-actions.menu button.x { margin-left: 0; color: var(--muted); }
 
 .title { font-weight: 700; font-size: 19px; display: flex; justify-content: space-between; align-items: center; gap: 8px; line-height: 1.15; }
 .title .sub { font-weight: 600; color: var(--muted); }

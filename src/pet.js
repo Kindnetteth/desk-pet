@@ -881,6 +881,7 @@ async function showBubble(html, actions = [], autoHideMs = 0) {
   stopWalking();
   bubbleBody.innerHTML = html;
   bubbleActions.innerHTML = "";
+  bubbleActions.classList.toggle("menu", currentView === "menu");
   for (const a of actions) {
     const b = document.createElement("button");
     b.textContent = a.label;
@@ -1059,9 +1060,9 @@ wrap.addEventListener("contextmenu", async (e) => {
   const you = progress ? `<div class="note">You: level ${progress.level} · ${progress.into}/${progress.need} XP${progress.streak > 1 ? ` · 🔥 ${progress.streak}` : ""}</div><div class="xpbar"><span style="width:${Math.round((progress.into / progress.need) * 100)}%"></span></div>` : "";
   showBubble(`<div class="title"><span>${esc(settings.pet_name)}</span>${lv}</div>${bar}${you}`, [
     { label: "⚙ Settings", run: () => { hideBubble(); invoke("open_settings"); } },
-    focusEnd ? { label: "Stop focus", run: () => { hideBubble(); endFocus(false); } } : { label: "⏱ Focus", run: () => { hideBubble(); startFocus(25); } },
-    { label: "👋 Invite", run: async () => { await hideBubble(); visitAborted = false; if (!(await startVisit(true))) say("Nobody can come over right now. Try again in a sec!"); } },
-    { label: "✕", cls: "x", run: hideBubble },
+    focusEnd ? { label: "⏹ Stop focus", run: () => { hideBubble(); endFocus(false); } } : { label: "⏱ Focus for 25 min", run: () => { hideBubble(); startFocus(25); } },
+    { label: "👋 Invite a friend", run: async () => { await hideBubble(); visitAborted = false; if (!(await startVisit(true))) say("Nobody can come over right now. Try again in a sec!"); } },
+    { label: "✕ Close", cls: "x", run: hideBubble },
   ]);
 });
 
