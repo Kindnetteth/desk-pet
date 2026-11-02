@@ -377,9 +377,9 @@ async function setWin(x, y, w, h) {
 }
 
 let layoutSeq = 0;
-async function layout() {
+async function layout(prOverride) {
   const seq = ++layoutSeq;
-  const pr = petRect();
+  const pr = prOverride || petRect();
   let wx = pr.x, wy = pr.y, ww = S, wh = S;
   let bh = 0, ov = 0;
   if (bubbleOpen) {
@@ -498,14 +498,15 @@ function walkTo(target, done, opts = {}) {
       if (!hop && !opts.follow && ((dir > 0 && v >= Math.min(target, r.max)) || (dir < 0 && v <= Math.max(target, r.min)))) {
         setAlong(dir > 0 ? Math.min(target, v) : Math.max(target, v));
         lastRect = petRect();
-        setWin(lastRect.x, lastRect.y, S, S);
+        if (bubbleOpen) layout(); else setWin(lastRect.x, lastRect.y, S, S);
         stopWalking();
         done && done();
         return;
       }
     }
     lastRect = rect;
-    if (!busy) { busy = true; setWin(rect.x, rect.y, S, S).finally(() => (busy = false)); }
+    // (talking while walking: the window carries the speech bubble along)
+    if (!busy) { busy = true; (bubbleOpen ? layout(rect) : setWin(rect.x, rect.y, S, S)).finally(() => (busy = false)); }
     walkTimer = setTimeout(tick, 33);
   };
   tick();
@@ -519,7 +520,7 @@ function stopWalking() {
   savePlace();
   applyMood();
   const r = petRect();
-  setWin(r.x, r.y, winState.w || S, winState.h || S);
+  if (bubbleOpen) layout(); else setWin(r.x, r.y, S, S);
   lastRect = r;
 }
 
@@ -939,13 +940,14 @@ async function showRecap(days) {
     return showBubble(html, navActions(currentView));
   }
   // one friendly line that sums it up
-  const top = r.by_category.find((c) => !["other", "browsing", "chatting"].includes(c.name)) || r.by_category[0];
-  const verb = { editing: "editing", music: "making music", design: "designing", coding: "building", gaming: "gaming", browsing: "browsing", chatting: "chatting" }[top.name] || "busy";
-  const exports = r.events.filter((e) => !/image/i.test(e.kind));
+  const cats = r.by_category || [];
+  const top = cats.find((c) => !["other", "browsing", "chatting", "listening"].includes(c.name)) || cats[0];
+  const verb = (top && { editing: "editing", music: "making music", design: "designing", coding: "building", gaming: "gaming", browsing: "browsing", chatting: "chatting", listening: "listening" }[top.name]) || "busy";
+  const exports = (r.events || []).filter((e) => !/image/i.test(e.kind || ""));
   let line = `<b>${fmt(r.total_seconds)}</b> active · mostly ${verb}`;
   if (exports.length) line += ` · ${exports.length} export${exports.length > 1 ? "s" : ""} 🎉`;
   html += `<div class="sum">${line}</div>`;
-  html += `<div class="catbar">` + r.by_category.map((c) =>
+  html += `<div class="catbar">` + cats.map((c) =>
     `<span title="${esc((CAT[c.name] || CAT.other).label)} ${fmt(c.seconds)}" style="width:${(c.seconds / r.total_seconds) * 100}%;background:var(--${CAT[c.name] ? c.name : "other"})"></span>`
   ).join("") + `</div>`;
   const list = (r.by_project.length ? r.by_project : r.by_app).filter((it) => it.seconds >= 60);
@@ -983,7 +985,7 @@ async function showAi(days) {
 let typeTimer = null;
 function say(text, ms, extra = []) {
   if (currentView && currentView !== "msg" && bubbleOpen) return; // don't interrupt a recap you're reading
-  if (dragging || falling) return;
+  if (dragging || falling || jumping) return;
   currentView = "msg";
   lastSpoke = Date.now();
   const chars = Array.from(String(text));
@@ -1835,21 +1837,20 @@ function endFocus(done) {
 function updateTrayIcon() {
   if (DEMO) return;
   try {
-    const src = window.PixelPet.render(window.PixelPet.resolve(settings.species), { mode: "front", phase: 1, tail: 0, eyes: "open", hat: sprite ? sprite.state.hat : "" });
+    const src = window.PixelPet.render(window.PixelPet.resolve(settings.species), { mode: "front", phase: 1, tail: 0, eyes: "open" });
     const d = src.getContext("2d").getImageData(0, 0, 32, 32).data;
     let x0 = 32, y0 = 32, x1 = -1, y1 = -1;
     for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) if (d[(y * 32 + x) * 4 + 3] > 0) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
     if (x1 < 0) return;
-    // macOS draws menu-bar icons 18pt (36px) tall and keeps the aspect ratio,
-    // so crop tight and fill the height with whole-pixel scaling = big & crisp
+    // Every pet gets the same square box (macOS shows it 18pt tall), fitted by its
+    // biggest side, so a wide frog and a tall bunny look equally big in the menu bar.
     const w = x1 - x0 + 1, h = y1 - y0 + 1;
-    const k = Math.ceil(72 / h);
+    const side = Math.max(w, h) + 2, k = 6;
     const c = document.createElement("canvas");
-    c.height = h * k;
-    c.width = Math.max(w, Math.ceil(h * 0.8)) * k; // very thin pets get a little side padding
+    c.width = c.height = side * k;
     const g = c.getContext("2d");
     g.imageSmoothingEnabled = false;
-    g.drawImage(src, x0, y0, w, h, Math.floor((c.width - w * k) / 2), 0, w * k, h * k);
+    g.drawImage(src, x0, y0, w, h, Math.round((side - w) / 2) * k, Math.round((side - h) / 2) * k, w * k, h * k);
     c.toBlob(async (b) => {
       if (!b) return;
       const bytes = Array.from(new Uint8Array(await b.arrayBuffer()));
