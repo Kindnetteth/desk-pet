@@ -231,6 +231,12 @@ select:focus, .input:focus { background-color: var(--hover); box-shadow: 0 -2px 
   .tab { padding: 7px 9px 6px; }
 }
 
+/* readable text: descriptions and notes use the system font */
+.desc, .note, .hint, .hero-sub, .hero-trait, .status, .empty, .privacy, .petcard .bl, .ach .ad, .hatcard .ad, .item .path, .input, .chip-input {
+  font-family: var(--text-font); -webkit-font-smoothing: antialiased; letter-spacing: 0;
+}
+.row .desc { line-height: 1.4; }
+
 /* ---------- progress */
 .lvcard { display: flex; gap: 16px; align-items: center; }
 .lvbadge { flex: none; width: 64px; height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center;

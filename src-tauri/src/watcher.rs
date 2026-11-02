@@ -23,6 +23,10 @@ use tauri::{AppHandle, Emitter};
 const SETTLE: Duration = Duration::from_secs(6);
 /// How recently you must have used a matching app for a file to count.
 const RECENT_WINDOW: Duration = Duration::from_secs(45 * 60);
+/// More new files than this in one folder at once = a copy, not exports.
+const BURST_FILES: usize = 3;
+/// How long a folder stays ignored after such a burst.
+const BURST_QUIET: Duration = Duration::from_secs(120);
 
 fn kind_of(p: &Path) -> Option<&'static str> {
     let ext = p.extension()?.to_string_lossy().to_lowercase();
@@ -217,6 +221,8 @@ pub fn start(
         let mut announced: HashMap<PathBuf, Instant> = HashMap::new();
         let mut last_emit = Instant::now() - Duration::from_secs(60);
         let mut quiet_batch: u32 = 0;
+        // folders where a pile of files just landed at once: a copy, sync, unzip or clone
+        let mut bursts: HashMap<PathBuf, Instant> = HashMap::new();
 
         loop {
             // re-sync watch roots when settings change, and every minute (new drives / folders)
@@ -265,8 +271,26 @@ pub fn start(
                 .map(|(p, (first, _))| (p.clone(), *first))
                 .collect();
 
+            // You don't export a dozen files in the same second. When that many land in one
+            // folder together, it's files being copied in, not your work: skip the folder a while.
+            let mut per_dir: HashMap<PathBuf, usize> = HashMap::new();
+            for (p, _) in &settled {
+                if let (Some(_), Some(dir)) = (kind_of(p), p.parent()) {
+                    *per_dir.entry(dir.to_path_buf()).or_default() += 1;
+                }
+            }
+            for (dir, n) in per_dir {
+                if n > BURST_FILES {
+                    bursts.insert(dir, now);
+                }
+            }
+            bursts.retain(|_, t| now.duration_since(*t) < BURST_QUIET);
+
             for (p, first) in settled {
                 pending.remove(&p);
+                if p.parent().map_or(false, |d| bursts.contains_key(d)) {
+                    continue;
+                }
                 let kind = match kind_of(&p) {
                     Some(k) => k,
                     None => continue,

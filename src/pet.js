@@ -877,8 +877,11 @@ function fmt(secs) {
   return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
 }
 
+// how long a bubble stays up on its own when nobody's reading it
+const AUTO_HIDE = { menu: 10000, today: 25000, week: 25000, ai: 30000 };
 async function showBubble(html, actions = [], autoHideMs = 0) {
   stopWalking();
+  if (!autoHideMs && actions.length) autoHideMs = AUTO_HIDE[currentView] || 0;
   bubbleBody.innerHTML = html;
   bubbleActions.innerHTML = "";
   bubbleActions.classList.toggle("menu", currentView === "menu");
@@ -915,7 +918,10 @@ async function hideBubble() {
   await layout();
 }
 bubble.addEventListener("mouseenter", () => clearTimeout(hideTimer));
-bubble.addEventListener("mouseleave", () => { if (currentView === "msg") hideTimer = setTimeout(hideBubble, 4000); });
+bubble.addEventListener("mouseleave", () => {
+  clearTimeout(hideTimer);
+  hideTimer = setTimeout(hideBubble, currentView === "msg" ? 4000 : 8000);
+});
 
 function navActions(active) {
   const mk = (id, label, run) => ({ label, run, cls: active === id ? "on" : "" });
@@ -944,15 +950,19 @@ async function showRecap(days) {
   const cats = r.by_category || [];
   const top = cats.find((c) => !["other", "browsing", "chatting", "listening"].includes(c.name)) || cats[0];
   const verb = (top && { editing: "editing", music: "making music", design: "designing", coding: "building", gaming: "gaming", browsing: "browsing", chatting: "chatting", listening: "listening" }[top.name]) || "busy";
-  const exports = (r.events || []).filter((e) => !/image/i.test(e.kind || ""));
+  const exports = (r.events || []).filter((e) => /export|bounce/i.test(e.kind || ""));
   let line = `<b>${fmt(r.total_seconds)}</b> active · mostly ${verb}`;
   if (exports.length) line += ` · ${exports.length} export${exports.length > 1 ? "s" : ""} 🎉`;
   html += `<div class="sum">${line}</div>`;
   html += `<div class="catbar">` + cats.map((c) =>
     `<span title="${esc((CAT[c.name] || CAT.other).label)} ${fmt(c.seconds)}" style="width:${(c.seconds / r.total_seconds) * 100}%;background:var(--${CAT[c.name] ? c.name : "other"})"></span>`
   ).join("") + `</div>`;
-  const list = (r.by_project.length ? r.by_project : r.by_app).filter((it) => it.seconds >= 60);
-  for (const it of list.slice(0, 4)) {
+  // named projects, plus each app's time that had no project (Claude, Finder, a browser…)
+  const inProjects = {};
+  for (const p of r.by_project) inProjects[p.app] = (inProjects[p.app] || 0) + p.seconds;
+  const loose = r.by_app.map((a) => ({ name: a.name, app: "", category: a.category, seconds: a.seconds - (inProjects[a.name] || 0) }));
+  const list = [...r.by_project, ...loose].filter((it) => it.seconds >= 60).sort((a, b) => b.seconds - a.seconds);
+  for (const it of list.slice(0, 5)) {
     const c = CAT[it.category] ? it.category : "other";
     const app = it.app && it.app !== it.name ? `<span class="app">${esc(it.app)}</span>` : "";
     html += `<div class="row"><span class="dot" style="background:var(--${c})"></span><span class="name">${esc(it.name)}${app}</span><span class="t">${fmt(it.seconds)}</span></div>`;
@@ -1835,16 +1845,21 @@ function endFocus(done) {
 }
 
 // ================================================================== menu-bar icon = your pet
+const FACE = { x0: 6, x1: 26, h: 18 };
 function updateTrayIcon() {
   if (DEMO) return;
   try {
     const src = window.PixelPet.render(window.PixelPet.resolve(settings.species), { mode: "front", phase: 1, tail: 0, eyes: "open" });
     const d = src.getContext("2d").getImageData(0, 0, 32, 32).data;
+    // Just the head, ears included: the top FACE.h rows of the sprite, middle columns
+    // only (so tails and paws stay out). A whole body is too small to read up there.
+    let top = 32;
+    for (let i = 0; i < 32 * 32 && top === 32; i++) if (d[i * 4 + 3] > 0) top = Math.floor(i / 32);
     let x0 = 32, y0 = 32, x1 = -1, y1 = -1;
-    for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) if (d[(y * 32 + x) * 4 + 3] > 0) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+    for (let y = top; y < Math.min(32, top + FACE.h); y++) for (let x = FACE.x0; x < FACE.x1; x++) if (d[(y * 32 + x) * 4 + 3] > 0) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
     if (x1 < 0) return;
     // Every pet gets the same square box (macOS shows it 18pt tall), fitted by its
-    // biggest side, so a wide frog and a tall bunny look equally big in the menu bar.
+    // biggest side, so a wide frog face and tall bunny ears look equally big.
     const w = x1 - x0 + 1, h = y1 - y0 + 1;
     const side = Math.max(w, h) + 2, k = 6;
     const c = document.createElement("canvas");
