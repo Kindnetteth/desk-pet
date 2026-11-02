@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
 const TICK: u64 = 5;
+/// Claude / ChatGPT count as coding while you've been in an editor or terminal this recently.
+const DEV_WINDOW: Duration = Duration::from_secs(20 * 60);
 
 /// When each creative category (editing / music / design) was last in front, and by which app.
 pub type Recent = Arc<Mutex<HashMap<&'static str, (Instant, String)>>>;
@@ -34,6 +36,7 @@ pub fn start(
         let mut busy_secs: u64 = 0;
         let mut nudged = false;
         let mut away_since: Option<Instant> = None;
+        let mut last_dev: Option<Instant> = None;
 
         loop {
             std::thread::sleep(Duration::from_secs(TICK));
@@ -43,9 +46,18 @@ pub fn start(
             };
             let idle_limit = cfg.idle_minutes.max(1) * 60;
             let idle = idle_seconds();
+            let front = active_win_pos_rs::get_active_window().ok();
+            // Hands off the keyboard but a video is playing in the front app? You're watching, not away.
+            let watching = idle >= idle_limit
+                && front.as_ref().map_or(false, |w| {
+                    crate::screen::keeps_display_awake(
+                        w.process_id as i64,
+                        &classify::app_name_from_path(&w.process_path),
+                    )
+                });
 
             let payload;
-            if idle >= idle_limit {
+            if idle >= idle_limit && !watching {
                 // You're away: pet naps, the current stretch ends.
                 if away_since.is_none() {
                     let now = Instant::now();
@@ -78,9 +90,9 @@ pub fn start(
                     }
                 }
 
-                let win = match active_win_pos_rs::get_active_window() {
-                    Ok(w) => w,
-                    Err(_) => continue,
+                let win = match front {
+                    Some(w) => w,
+                    None => continue,
                 };
                 let raw = classify::app_name_from_path(&win.process_path);
                 let lower = raw.to_lowercase();
@@ -98,7 +110,16 @@ pub fn start(
                     continue;
                 }
                 let app_name = classify::pretty_app(&raw);
-                let category = classify::category(&raw);
+                let mut category = classify::category(&raw);
+                if category == "coding" {
+                    last_dev = Some(Instant::now());
+                } else if classify::is_ai_assistant(&raw)
+                    && last_dev.map_or(false, |t| t.elapsed() < DEV_WINDOW)
+                {
+                    // pairing with Claude on the code you're writing — work, not chatting
+                    category = "coding";
+                    last_dev = Some(Instant::now());
+                }
                 if matches!(category, "editing" | "music" | "design") {
                     if let Ok(mut r) = recent.lock() {
                         r.insert(category, (Instant::now(), app_name.clone()));
@@ -138,7 +159,9 @@ pub fn start(
                     let _ = app.emit("say", extra);
                 }
 
-                busy_secs += TICK;
+                if !watching {
+                    busy_secs += TICK; // a movie isn't a work stretch
+                }
                 let break_limit = cfg.break_reminder_minutes * 60;
                 if break_limit > 0 && busy_secs >= break_limit && !nudged {
                     nudged = true;

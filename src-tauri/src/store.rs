@@ -236,7 +236,7 @@ impl Store {
             .today
             .usage
             .iter_mut()
-            .find(|u| u.app == app && u.project == project)
+            .find(|u| u.app == app && u.project == project && u.category == category)
         {
             u.seconds += secs;
         } else {

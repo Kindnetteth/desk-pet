@@ -69,6 +69,8 @@ mod mac {
         fn CFArrayGetCount(a: Ref) -> isize;
         fn CFArrayGetValueAtIndex(a: Ref, i: isize) -> Ref;
         fn CFDictionaryGetValue(d: Ref, k: Ref) -> Ref;
+        fn CFDictionaryGetCount(d: Ref) -> isize;
+        fn CFDictionaryGetKeysAndValues(d: Ref, keys: *mut Ref, values: *mut Ref);
         fn CFNumberGetValue(n: Ref, t: isize, out: *mut c_void) -> bool;
         fn CFStringCreateWithCString(alloc: Ref, s: *const c_char, enc: u32) -> Ref;
         fn CFStringGetCString(s: Ref, buf: *mut c_char, size: isize, enc: u32) -> bool;
@@ -96,6 +98,11 @@ mod mac {
         static kCGWindowOwnerPID: Ref;
         static kCGWindowOwnerName: Ref;
         static kCGWindowAlpha: Ref;
+    }
+
+    #[link(name = "IOKit", kind = "framework")]
+    extern "C" {
+        fn IOPMCopyAssertionsByProcess(out: *mut Ref) -> i32;
     }
 
     #[link(name = "ApplicationServices", kind = "framework")]
@@ -322,6 +329,56 @@ mod mac {
         unsafe { AXIsProcessTrusted() }
     }
 
+    /// Is this app keeping the screen awake (a video playing, a call)? Then you're
+    /// watching, not away, even with your hands off the keyboard. Asks the power
+    /// manager, the same list `pmset -g assertions` shows. No permission needed.
+    pub fn keeps_display_awake(pid: i64, app: &str) -> bool {
+        unsafe {
+            let mut by_pid: Ref = null();
+            if IOPMCopyAssertionsByProcess(&mut by_pid) != 0 || by_pid.is_null() {
+                return false;
+            }
+            let mut lists = vec![null(); CFDictionaryGetCount(by_pid).max(0) as usize];
+            CFDictionaryGetKeysAndValues(by_pid, std::ptr::null_mut(), lists.as_mut_ptr());
+            let keys = [
+                cfstr("AssertType"),
+                cfstr("AssertPID"),
+                cfstr("AssertionOnBehalfOfPID"),
+                cfstr("Process Name"),
+            ];
+            let mut found = false;
+            'all: for list in lists {
+                if list.is_null() {
+                    continue;
+                }
+                for i in 0..CFArrayGetCount(list) {
+                    let a = CFArrayGetValueAtIndex(list, i);
+                    let kind = to_string(CFDictionaryGetValue(a, keys[0]));
+                    if kind != "PreventUserIdleDisplaySleep" && kind != "NoDisplaySleepAssertion" {
+                        continue;
+                    }
+                    // helpers count too: "Google Chrome Helper", Safari's WebKit video process
+                    let name = to_string(CFDictionaryGetValue(a, keys[3]));
+                    if num_i64(a, keys[1]) == Some(pid)
+                        || num_i64(a, keys[2]) == Some(pid)
+                        || (!app.is_empty() && name.starts_with(app))
+                        || (app == "Safari" && name.contains("WebKit"))
+                    {
+                        found = true;
+                        break 'all;
+                    }
+                }
+            }
+            for k in keys {
+                if !k.is_null() {
+                    CFRelease(k);
+                }
+            }
+            CFRelease(by_pid);
+            found
+        }
+    }
+
     /// Shows macOS's "allow Accessibility" prompt (once) and returns the current state.
     pub fn ax_request() -> bool {
         unsafe {
@@ -415,7 +472,7 @@ mod mac {
 }
 
 #[cfg(target_os = "macos")]
-pub use mac::{ax_request, ax_trusted, dock_rect, windows};
+pub use mac::{ax_request, ax_trusted, dock_rect, keeps_display_awake, windows};
 
 #[cfg(not(target_os = "macos"))]
 pub fn windows() -> Vec<Win> {
@@ -431,5 +488,9 @@ pub fn ax_trusted() -> bool {
 }
 #[cfg(not(target_os = "macos"))]
 pub fn ax_request() -> bool {
+    false
+}
+#[cfg(not(target_os = "macos"))]
+pub fn keeps_display_awake(_pid: i64, _app: &str) -> bool {
     false
 }

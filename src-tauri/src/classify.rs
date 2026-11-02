@@ -24,6 +24,8 @@ pub fn pretty_app(app: &str) -> String {
     let map: &[(&str, &str)] = &[
         ("premiere", "Premiere Pro"),
         ("after effects", "After Effects"),
+        ("afterfx", "After Effects"),
+        ("audition", "Audition"),
         ("photoshop", "Photoshop"),
         ("illustrator", "Illustrator"),
         ("fl64", "FL Studio"),
@@ -35,6 +37,10 @@ pub fn pretty_app(app: &str) -> String {
         ("firefox", "Firefox"),
         ("davinci", "DaVinci Resolve"),
         ("resolve", "DaVinci Resolve"),
+        ("obs64", "OBS"),
+        ("gamemaker", "GameMaker"),
+        ("clipstudio", "Clip Studio Paint"),
+        ("devenv", "Visual Studio"),
     ];
     for (needle, nice) in map {
         if *needle == "code" {
@@ -57,19 +63,41 @@ pub fn is_terminal(app: &str) -> bool {
         .any(|t| l == *t || l.starts_with(t) || l.contains(&format!("{t} ")))
 }
 
+/// Does the app name mention this? Short names ("arc", "edge", "code", "obs") must be a
+/// whole word (a version number on the end is fine: "iTerm2"), so "Archive Utility"
+/// isn't a browser and "Obsidian" isn't OBS.
+fn mentions(l: &str, w: &str) -> bool {
+    if w.len() > 5 || w.contains(' ') {
+        l.contains(w)
+    } else {
+        l.split(|c: char| !c.is_alphanumeric())
+            .any(|p| p.strip_prefix(w).map_or(false, |rest| rest.chars().all(|c| c.is_ascii_digit())))
+    }
+}
+
+/// Claude, ChatGPT…: chatting by default, but the tracker counts them as coding
+/// while you're also in your editor or terminal.
+pub fn is_ai_assistant(app: &str) -> bool {
+    let l = app.to_lowercase();
+    mentions(&l, "claude") || mentions(&l, "chatgpt")
+}
+
 pub fn category(app: &str) -> &'static str {
     let l = app.to_lowercase();
-    let has = |words: &[&str]| words.iter().any(|w| l.contains(w));
+    let has = |words: &[&str]| words.iter().any(|w| mentions(&l, w));
     if has(&[
         "premiere",
         "final cut",
         "davinci",
         "resolve",
         "after effects",
+        "afterfx",
         "capcut",
         "imovie",
         "media encoder",
         "handbrake",
+        "obs",
+        "obs64",
     ]) {
         "editing"
     } else if has(&[
@@ -86,6 +114,9 @@ pub fn category(app: &str) -> &'static str {
         "pro tools",
         "serato",
         "rekordbox",
+        "audition",
+        "cubase",
+        "maschine",
     ]) {
         "music"
     } else if has(&[
@@ -100,6 +131,15 @@ pub fn category(app: &str) -> &'static str {
         "krita",
         "procreate",
         "blender",
+        "aseprite",
+        "clip studio",
+        "clipstudio",
+        "paintdotnet",
+        "substance",
+        "cinema 4d",
+        "zbrush",
+        "houdini",
+        "maya",
     ]) {
         "design"
     } else if has(&[
@@ -118,10 +158,14 @@ pub fn category(app: &str) -> &'static str {
         "pycharm",
         "webstorm",
         "sublime",
+        "gamemaker",
+        "visual studio",
+        "devenv",
     ]) {
         "coding"
     } else if has(&[
         "steam",
+        "steamwebhelper",
         "retroarch",
         "minecraft",
         "roblox",
@@ -139,7 +183,7 @@ pub fn category(app: &str) -> &'static str {
     ]) {
         "chatting"
     } else if has(&[
-        "safari", "chrome", "firefox", "arc", "edge", "brave", "opera",
+        "safari", "chrome", "firefox", "arc", "edge", "msedge", "brave", "opera",
     ]) {
         "browsing"
     } else {
@@ -166,6 +210,11 @@ const PROJECT_EXTS: &[&str] = &[
     ".band",
     ".rpp",
     ".kra",
+    ".sesx",
+    ".cpr",
+    ".aseprite",
+    ".yyp",
+    ".c4d",
     ".png",
     ".jpg",
     ".mp4",
@@ -204,6 +253,11 @@ pub fn project(app: &str, title: &str) -> String {
         return String::new();
     }
 
+    // OBS: "OBS 30.2 - Profile: Untitled - Scenes: Untitled" — settings, not a project.
+    if mentions(&lower_app, "obs") || mentions(&lower_app, "obs64") {
+        return String::new();
+    }
+
     // Godot: "scene.tscn - Pong - Godot Engine"  or  "Pong - Godot Engine"
     if lower_app.contains("godot") || title.contains("Godot Engine") {
         let parts: Vec<&str> = title.split(" - ").map(|s| s.trim()).collect();
@@ -214,11 +268,35 @@ pub fn project(app: &str, title: &str) -> String {
         }
     }
 
-    // VS Code / Cursor: "file.rs — folder — Visual Studio Code"
+    // Unity: "Scene - Project - Windows, Mac, Linux - Unity 2022.3.10f1 <Metal>" (2020–2022),
+    // "Project - Scene - … - Unity 6 (6000.0.23f1) <DX11>" (Unity 6), or
+    // "Unity 2019.4.1f1 Personal - Scene.unity - Project - PC, Mac & Linux Standalone <DX11>"
+    if mentions(&lower_app, "unity") {
+        let parts: Vec<&str> = title.split(" - ").map(|s| s.trim()).collect();
+        if let Some(u) = parts.iter().position(|p| p.starts_with("Unity ")) {
+            let v = parts[u];
+            let unity6 = v.starts_with("Unity 6") || v.contains("(6000") || v.starts_with("Unity 2023");
+            let pick = if u == 0 {
+                parts.len().checked_sub(2).filter(|&i| i > 0)
+            } else if unity6 {
+                Some(0)
+            } else {
+                u.checked_sub(2)
+            };
+            if let Some(i) = pick {
+                return clean(parts[i]);
+            }
+        }
+    }
+
+    // VS Code / Cursor: "file.rs — folder — Visual Studio Code", or just "folder — Visual Studio Code"
     if title.contains(" — ") {
         let parts: Vec<&str> = title.split(" — ").map(|s| s.trim()).collect();
         if parts.len() >= 3 {
             return clean(parts[parts.len() - 2]);
+        }
+        if parts.len() == 2 && parts[1].to_lowercase().contains(&lower_app) && !looks_like_file(parts[0]) {
+            return clean(parts[0]);
         }
     }
 
@@ -256,7 +334,10 @@ pub fn project(app: &str, title: &str) -> String {
             .next()
             .unwrap_or("")
             .to_string();
-        let first_is_app = !app_word.is_empty() && parts[0].to_lowercase().contains(&app_word);
+        // "FL Studio 2024 - beat" → the app comes first; "flip beat - FL Studio 2024" → it doesn't
+        let first = parts[0].to_lowercase();
+        let first_is_app = first.contains(&lower_app)
+            || (!app_word.is_empty() && first.split_whitespace().next() == Some(app_word.as_str()));
         let pick = if first_is_app {
             parts[parts.len() - 1]
         } else {
@@ -271,12 +352,22 @@ pub fn project(app: &str, title: &str) -> String {
     String::new()
 }
 
+fn looks_like_file(s: &str) -> bool {
+    s.rsplit_once('.').map_or(false, |(name, ext)| {
+        !name.is_empty() && (1..=5).contains(&ext.len()) && ext.chars().all(|c| c.is_ascii_alphanumeric())
+    })
+}
+
 fn clean(s: &str) -> String {
     let s = s
         .trim()
-        .trim_matches(|c| c == '*' || c == '•' || c == '"')
+        .trim_matches(|c| c == '*' || c == '•' || c == '●' || c == '"')
         .trim();
     let s = s.split(" @ ").next().unwrap_or(s); // Photoshop "thumb.psd @ 66%"
+    let s = match s.rfind(" [") {
+        Some(i) if i > 0 && s.ends_with(']') => s[..i].trim(), // Ableton "MySet [MySet Project]"
+        _ => s,
+    };
     let mut out: String = s.chars().take(48).collect();
     if out.eq_ignore_ascii_case("untitled") {
         out.clear();
@@ -333,6 +424,76 @@ mod tests {
     #[test]
     fn browser_private() {
         assert_eq!(project("Google Chrome", "YouTube - Google Chrome"), "");
+    }
+    #[test]
+    fn fl_project_with_fl_in_its_name() {
+        assert_eq!(project("FL Studio 2024", "flip beat - FL Studio 2024"), "flip beat");
+        assert_eq!(project("FL Studio 2024", "FL Studio 2024 - reflection"), "reflection");
+        assert_eq!(project("FL64", "flute loop - FL Studio 21"), "flute loop");
+    }
+    #[test]
+    fn windows_after_effects() {
+        assert_eq!(category("AfterFX"), "editing");
+        assert_eq!(pretty_app("AfterFX"), "After Effects");
+        assert_eq!(project("AfterFX", "Adobe After Effects 2025 - C:\\Videos\\intro.aep *"), "intro");
+    }
+    #[test]
+    fn creator_apps() {
+        assert_eq!(category("OBS"), "editing");
+        assert_eq!(category("obs64"), "editing");
+        assert_eq!(category("Obsidian"), "other");
+        assert_eq!(category("Aseprite"), "design");
+        assert_eq!(category("CLIPStudioPaint"), "design");
+        assert_eq!(category("GameMaker"), "coding");
+        assert_eq!(category("devenv"), "coding");
+        assert_eq!(category("Adobe Audition 2025"), "music");
+        assert_eq!(category("Cubase 14"), "music");
+        assert_eq!(project("OBS", "OBS 30.2.3 - Profile: Untitled - Scenes: Untitled"), "");
+        assert_eq!(project("Aseprite", "hero_walk.aseprite - Aseprite v1.3.7"), "hero_walk");
+    }
+    #[test]
+    fn short_names_match_whole_words() {
+        assert_eq!(category("Archive Utility"), "other");
+        assert_eq!(category("Arc"), "browsing");
+        assert_eq!(category("msedge"), "browsing");
+        assert_eq!(category("Microsoft Edge"), "browsing");
+        assert_eq!(category("Code"), "coding");
+        assert_eq!(category("Xcode"), "coding");
+        assert_eq!(category("Godot_v4.3-stable_win64"), "coding");
+        assert_eq!(category("steamwebhelper"), "gaming");
+        assert_eq!(category("zoom.us"), "chatting");
+        assert_eq!(category("Logic Pro"), "music");
+        assert_eq!(category("Music"), "listening");
+        assert_eq!(category("iTerm2"), "coding");
+        assert_eq!(category("Maya2025"), "design");
+    }
+    #[test]
+    fn unity() {
+        let p = "Unity";
+        assert_eq!(project(p, "SampleScene - Space Dodge - Windows, Mac, Linux - Unity 2022.3.10f1 <Metal>"), "Space Dodge");
+        assert_eq!(project(p, "Space Dodge - SampleScene - Windows, Mac, Linux - Unity 6 (6000.0.23f1) <DX11>"), "Space Dodge");
+        assert_eq!(project(p, "Unity 2019.4.1f1 Personal - SampleScene.unity - Space Dodge - PC, Mac & Linux Standalone <DX11>"), "Space Dodge");
+        assert_eq!(project("Unity Hub", "Unity Hub"), "");
+    }
+    #[test]
+    fn vscode_folder_only() {
+        assert_eq!(project("Code", "desk-pet — Visual Studio Code"), "desk-pet");
+        assert_eq!(project("Code", "● main.rs — desk-pet — Visual Studio Code"), "desk-pet");
+        assert_eq!(project("Code", "main.rs — Visual Studio Code"), "");
+        assert_eq!(project("Cursor", "pong — Cursor"), "pong");
+    }
+    #[test]
+    fn ableton_and_blender() {
+        assert_eq!(project("Ableton Live 12 Suite", "MySet [MySet Project] - Ableton Live 12 Suite"), "MySet");
+        assert_eq!(project("Blender", "Blender [/Users/me/art/scene.blend]"), "scene");
+    }
+    #[test]
+    fn ai_assistants() {
+        assert!(is_ai_assistant("Claude"));
+        assert!(is_ai_assistant("ChatGPT"));
+        assert!(!is_ai_assistant("Code"));
+        assert_eq!(category("Claude"), "chatting");
+        assert_eq!(project("Claude", "Fix the tracker"), "");
     }
     #[test]
     fn app_path() {
