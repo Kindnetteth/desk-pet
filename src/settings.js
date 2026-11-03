@@ -238,11 +238,13 @@ function behaviorSection() {
   return [section("Moving around",
     row("Wander around", "Lets your pet roam when you're not busy. It stays put while you edit or code, and turns to look at you when your mouse comes near.", toggle("roam", setLevelVisible)),
     levelRow,
+    row("Come to my mouse", "Plays chase when you wiggle your mouse right next to it, and runs over to say hi when you're back. Never while you're working. Off: it stays out of your way (right-click → Play chase any time).", toggle("follow_mouse")),
     row("Size", null, seg("size", [["s", "Small"], ["m", "Medium"], ["l", "Large"]])),
     dockRow(),
   ), section("Talking & friends",
     chatRow(),
     row("Friends visit", "Your other pets drop by now and then to hang out: they chat about your day, race, nap or dance together, then head home. Not while you're deep in work. Right-click your pet → Invite to call one over.", select("visitors", [["off", "Never"], ["sometimes", "Sometimes"], ["often", "Often"]])),
+    row("Achievement popups", "Level ups, achievements, bonds and new friends unlocking.", select("notices", [["idle", "When I'm not working"], ["always", "Right away"], ["off", "Never (just a sparkle)"]])),
     row("Break reminders", "Nudges you after a long stretch with no break.", select("break_reminder_minutes", [[0, "Off"], [45, "After 45 min"], [60, "After 1 hour"], [90, "After 1.5 hours"], [120, "After 2 hours"]])),
   )];
 }
@@ -539,7 +541,7 @@ function demoInvoke(cmd) {
   if (cmd === "get_settings")
     return Promise.resolve(Object.assign({
       pet_name: "Biscuit", species: "cat", roam: true, roam_level: "curious", size: "m", theme: "system",
-      celebrate_exports: true, break_reminder_minutes: 90, idle_minutes: 5, track_projects: true, chattiness: "normal", visitors: "sometimes", hat: "", seasonal: true, work_outfits: true,
+      celebrate_exports: true, break_reminder_minutes: 90, idle_minutes: 5, track_projects: true, chattiness: "normal", visitors: "sometimes", follow_mouse: false, notices: "idle", hat: "", seasonal: true, work_outfits: true,
       watch_everywhere: true, watch_folders: [], ignore_apps: ["1Password", "Keychain"],
       anthropic_api_key: "", ai_model: "claude-haiku-5-5",
     }, window.DEMO_SETTINGS || {}));

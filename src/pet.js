@@ -1071,6 +1071,7 @@ wrap.addEventListener("contextmenu", async (e) => {
   showBubble(`<div class="title"><span>${esc(settings.pet_name)}</span>${lv}</div>${bar}${you}`, [
     { label: "⚙ Settings", run: () => { hideBubble(); invoke("open_settings"); } },
     focusEnd ? { label: "⏹ Stop focus", run: () => { hideBubble(); endFocus(false); } } : { label: "⏱ Focus for 25 min", run: () => { hideBubble(); startFocus(25); } },
+    { label: "🐾 Play chase", run: async () => { await hideBubble(); const c = await cursorLogical(); if (!c || !place || (place.s !== "ground" && place.s !== "ledge")) return say("Put me down somewhere first!"); startPlay(c); } },
     { label: "👋 Invite a friend", run: async () => { await hideBubble(); visitAborted = false; if (!(await startVisit(true))) say("Nobody can come over right now. Try again in a sec!"); } },
     { label: "✕ Close", cls: "x", run: hideBubble },
   ]);
@@ -1184,36 +1185,63 @@ function spriteImg(id, eyes = "happy") {
   return `<img class="mini" src="${c.toDataURL()}" alt="">`;
 }
 
+// Popups wait until you're not working (unless set to "Right away"), and
+// everything that piled up meanwhile comes out as one bubble, not a parade.
 const notices = [];
-let noticeBusy = false;
+let noticeBusy = false, noticeRetry = null;
 listen("progress", (e) => { notices.push(e.payload); refreshProgress(); pumpNotices(); });
+const retryNotices = (ms) => { clearTimeout(noticeRetry); noticeRetry = setTimeout(pumpNotices, ms); };
+function noticeLine(n) {
+  if (n.kind === "level") return `⬆ Level up: ${n.title}`;
+  if (n.kind === "achievement") return `${n.icon} ${n.title}`;
+  if (n.kind === "bond") return `♡ Bond: ${(n.pet === species() ? settings.pet_name : (window.PETS[n.pet] || {}).name || n.pet)} · ${n.title}`;
+  if (n.kind === "unlock") return `New friend: ${(window.PETS[n.pet] || {}).name || n.pet}`;
+  return n.title || "";
+}
 function pumpNotices() {
   if (noticeBusy || !notices.length) return;
-  if (dragging || falling || jumping || visit || (bubbleOpen && currentView !== "msg")) { setTimeout(pumpNotices, 2000); return; }
+  const mode = settings.notices || "idle";
+  if (mode === "off") {
+    // no bubble: just a little sparkle (it's all in Settings → Progress)
+    notices.length = 0;
+    if (!dragging && !visit) { setTempMood("celebrate", 1600); burst(4); }
+    return;
+  }
+  if (mode === "idle" && activity.state === "awake" && working()) return retryNotices(30e3);
+  if (dragging || falling || jumping || visit || playing || (bubbleOpen && currentView !== "msg")) return retryNotices(2000);
   noticeBusy = true;
-  const n = notices.shift();
   setTempMood("celebrate", 2600);
   burst();
   currentView = "msg";
-  if (n.kind === "level") {
-    showBubble(`<div class="kicker">You leveled up</div><div class="title"><span>⬆ ${esc(n.title)}</span></div>
-      <div class="note">New friends unlock as you level up.</div>`, [{ label: "✕", cls: "x", run: hideBubble }], 7000);
-  } else if (n.kind === "achievement") {
-    showBubble(`<div class="kicker">Achievement unlocked</div><div class="title"><span>${esc(n.icon)} ${esc(n.title)}</span></div>
-      <div class="note">${esc(n.desc)}</div>`, [{ label: "See all", run: () => { hideBubble(); invoke("open_settings"); } }, { label: "✕", cls: "x", run: hideBubble }], 8000);
-  } else if (n.kind === "bond") {
-    const def = window.PETS[n.pet] || { name: n.pet };
-    const nm = n.pet === species() ? settings.pet_name : def.name;
-    hearts();
-    showBubble(`<div class="kicker">Bond level up ♡</div><div class="unlock">${spriteImg(n.pet, "love")}<div><div class="title"><span>${esc(nm)} · ${esc(n.title)}</span></div>
-      <div class="note">${esc(n.desc)}. ${esc(window.Voice.line(n.pet, "bond") || "")}</div></div></div>`, [{ label: "✕", cls: "x", run: hideBubble }], 9000);
-  } else if (n.kind === "unlock") {
-    const def = window.PETS[n.pet] || { name: n.pet, blurb: "" };
-    showBubble(`<div class="kicker">New friend unlocked!</div>
-      <div class="unlock">${spriteImg(n.pet)}<div><div class="title"><span>${esc(def.name)}</span></div><div class="note">${esc(def.blurb)}</div></div></div>`,
-      [{ label: "Switch to them", run: () => { hideBubble(); switchPet(n.pet); } }, { label: "Later", run: hideBubble }], 15000);
+  if (notices.length > 1) {
+    const all = notices.splice(0);
+    const rows = all.slice(0, 4).map((n) => `<div class="note">${esc(noticeLine(n))}</div>`).join("");
+    const more = all.length > 4 ? `<div class="note">+${all.length - 4} more</div>` : "";
+    showBubble(`<div class="kicker">While you were busy</div><div class="title"><span>${all.length} new things</span></div>${rows}${more}`,
+      [{ label: "See all", run: () => { hideBubble(); invoke("open_settings"); } }, { label: "✕", cls: "x", run: hideBubble }], 7000);
+  } else {
+    const n = notices.shift();
+    if (n.kind === "level") {
+      showBubble(`<div class="kicker">You leveled up</div><div class="title"><span>⬆ ${esc(n.title)}</span></div>
+        <div class="note">New friends unlock as you level up.</div>`, [{ label: "✕", cls: "x", run: hideBubble }], 5000);
+    } else if (n.kind === "achievement") {
+      showBubble(`<div class="kicker">Achievement unlocked</div><div class="title"><span>${esc(n.icon)} ${esc(n.title)}</span></div>
+        <div class="note">${esc(n.desc)}</div>`, [{ label: "See all", run: () => { hideBubble(); invoke("open_settings"); } }, { label: "✕", cls: "x", run: hideBubble }], 5500);
+    } else if (n.kind === "bond") {
+      const def = window.PETS[n.pet] || { name: n.pet };
+      const nm = n.pet === species() ? settings.pet_name : def.name;
+      hearts();
+      showBubble(`<div class="kicker">Bond level up ♡</div><div class="unlock">${spriteImg(n.pet, "love")}<div><div class="title"><span>${esc(nm)} · ${esc(n.title)}</span></div>
+        <div class="note">${esc(n.desc)}. ${esc(window.Voice.line(n.pet, "bond") || "")}</div></div></div>`, [{ label: "✕", cls: "x", run: hideBubble }], 6000);
+    } else if (n.kind === "unlock") {
+      const def = window.PETS[n.pet] || { name: n.pet, blurb: "" };
+      showBubble(`<div class="kicker">New friend unlocked!</div>
+        <div class="unlock">${spriteImg(n.pet)}<div><div class="title"><span>${esc(def.name)}</span></div><div class="note">${esc(def.blurb)}</div></div></div>`,
+        [{ label: "Switch to them", run: () => { hideBubble(); switchPet(n.pet); } }, { label: "Later", run: hideBubble }], 9000);
+    }
   }
-  setTimeout(() => { noticeBusy = false; pumpNotices(); }, 8500);
+  // a minute of peace before the next one
+  setTimeout(() => { noticeBusy = false; pumpNotices(); }, 60e3);
 }
 function defaultNames() { return Object.values(window.PETS).map((p) => p.name).concat(["Bit", "Sprout"]); }
 async function switchPet(id) {
@@ -1224,7 +1252,8 @@ async function switchPet(id) {
 
 // ================================================================== noticing you
 // Looks at you when your mouse comes close, glances toward it when it's around,
-// and if you wiggle your mouse near it, it wants to play chase.
+// and if you wiggle your mouse right next to it (and "Come to my mouse" is on,
+// and you're not working), it wants to play chase.
 let nearCursor = false, lastTurn = 0, sfCache = 1;
 async function cursorLogical() {
   if (DEMO) return null;
@@ -1244,14 +1273,14 @@ setInterval(async () => {
   const prev = samples[samples.length - 1];
   samples.push({ x: c.x, y: c.y, t: performance.now() });
   if (samples.length > 8) samples.shift();
-  if (prev && !playing && !visit && !hovering && settings.roam && place.s !== "wall" && place.s !== "free" && activity.state === "awake" && !focusEnd
-      && performance.now() - lastPlay > 45e3 && Math.abs(c.y - py) < S * 1.6 && Math.abs(c.x - px) < 320) {
+  if (prev && !playing && !visit && !hovering && settings.roam && settings.follow_mouse && place.s !== "wall" && place.s !== "free" && activity.state === "awake" && !working()
+      && performance.now() - lastPlay > 3 * 60e3 && Math.abs(c.y - py) < S * 1.2 && Math.abs(c.x - px) < S * 1.6) {
     let swings = 0, lastDir = 0;
     for (let i = 1; i < samples.length; i++) {
       const dx = samples[i].x - samples[i - 1].x;
       if (Math.abs(dx) > 25) { const d = Math.sign(dx); if (d !== lastDir) { swings++; lastDir = d; } }
     }
-    if (swings >= 4 && !bubbleOpen) { samples = []; startPlay(c); return; }
+    if (swings >= 5 && !bubbleOpen) { samples = []; startPlay(c); return; }
   }
   if (!idleish() || hovering) return;
   const d = Math.hypot(c.x - px, c.y - py);
@@ -1329,6 +1358,10 @@ const CHAT = {
 };
 const chat = () => CHAT[settings.chattiness] || CHAT.normal;
 const DEEP = ["editing", "music", "design", "coding"];
+// "working" = deep in it right now, or was in the last few minutes (a quick
+// look at the browser mid-task still counts), or in a focus session
+let lastDeepAt = 0;
+const working = () => !!focusEnd || DEEP.includes(activity.category) || Date.now() - lastDeepAt < 5 * 60e3;
 const species = () => window.PixelPet.resolve(settings.species);
 let lastSpoke = 0;
 
@@ -1801,7 +1834,7 @@ let nextVisitAt = Date.now() + rand(6, 12) * 60e3;
 setInterval(() => {
   const mode = settings.visitors || "sometimes";
   if (DEMO || mode === "off" || visit || Date.now() < nextVisitAt) return;
-  if (activity.state !== "awake" || focusEnd || DEEP.includes(activity.category) || bubbleOpen || walking || playing || napping || dragging) return;
+  if (activity.state !== "awake" || working() || bubbleOpen || walking || playing || napping || dragging) return;
   nextVisitAt = Date.now() + (mode === "often" ? rand(12, 25) : rand(40, 90)) * 60e3;
   startVisit(false);
 }, 30e3);
@@ -1982,12 +2015,13 @@ async function applySettings(first = false) {
 // ================================================================== events from the app
 listen("activity", (e) => {
   const was = activity.state;
+  if (DEEP.includes(activity.category) || DEEP.includes(e.payload.category)) lastDeepAt = Date.now();
   activity = e.payload;
   if (activity.state === "sleepy") { stopWalking(); if (visit) visit.aborted = "away"; }
   if (was === "sleepy" && activity.state !== "sleepy") {
     rest = "stand";
     // you're back: come say hi
-    if (settings.roam && place && place.s === "ground" && prof().social > 0.2) setTimeout(async () => {
+    if (settings.roam && settings.follow_mouse && place && place.s === "ground" && prof().social > 0.2) setTimeout(async () => {
       const c = await cursorLogical();
       if (!c || !idleish() || bubbleOpen) return;
       const r = range();

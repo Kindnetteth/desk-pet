@@ -62,6 +62,10 @@ pub struct Settings {
     pub chattiness: String,
     /// off | sometimes | often: friends dropping by
     pub visitors: String,
+    /// Come over to your mouse on its own: play chase when you wiggle near it, say hi when you're back.
+    pub follow_mouse: bool,
+    /// always | idle | off: achievement / level / friend popups (idle = wait until you're not working)
+    pub notices: String,
     /// hat id ("" = none)
     pub hat: String,
     /// seasonal looks: holiday hats, falling leaves / snow, themed bubbles
@@ -91,6 +95,8 @@ impl Default for Settings {
             track_projects: true,
             chattiness: "normal".into(),
             visitors: "sometimes".into(),
+            follow_mouse: false,
+            notices: "idle".into(),
             hat: String::new(),
             seasonal: true,
             work_outfits: true,
