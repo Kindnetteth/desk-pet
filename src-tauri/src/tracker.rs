@@ -17,6 +17,20 @@ const DEV_WINDOW: Duration = Duration::from_secs(20 * 60);
 /// When each creative category (editing / music / design) was last in front, and by which app.
 pub type Recent = Arc<Mutex<HashMap<&'static str, (Instant, String)>>>;
 
+/// Everything the pet knows about the current moment.
+struct FrontInfo {
+    app_name: String,
+    category: &'static str,
+    scene: &'static str,
+    media: Option<classify::Media>,
+    project: String,
+    file: String,
+    song: String,
+    call: bool,
+    edited: bool,
+    playing: bool,
+}
+
 fn idle_seconds() -> u64 {
     user_idle::UserIdle::get_time()
         .map(|u| u.as_seconds())
@@ -34,6 +48,7 @@ pub fn start(
         let mut last_payload = String::new();
         let mut last_project = String::new();
         let mut busy_secs: u64 = 0;
+        let mut non_work_secs: u64 = 0;
         let mut nudged = false;
         let mut away_since: Option<Instant> = None;
         let mut last_dev: Option<Instant> = None;
@@ -47,17 +62,100 @@ pub fn start(
             let idle_limit = cfg.idle_minutes.max(1) * 60;
             let idle = idle_seconds();
             let front = active_win_pos_rs::get_active_window().ok();
-            // Hands off the keyboard but a video is playing in the front app? You're watching, not away.
-            let watching = idle >= idle_limit
-                && front.as_ref().map_or(false, |w| {
-                    crate::screen::keeps_display_awake(
-                        w.process_id as i64,
-                        &classify::app_name_from_path(&w.process_path),
-                    )
-                });
+
+            // Look at the front window even while you're idle: a movie that's
+            // actually playing should keep the pet awake, not put it to sleep.
+            let mut info: Option<FrontInfo> = None;
+            if let Some(win) = front.as_ref() {
+                let raw = classify::app_name_from_path(&win.process_path);
+                let lower = raw.to_lowercase();
+                let skip = lower.contains("desk pet")
+                    || lower.contains("desk-pet")
+                    || lower.contains("deskpet")
+                    || cfg
+                        .ignore_apps
+                        .iter()
+                        .any(|i| !i.trim().is_empty() && lower.contains(&i.trim().to_lowercase()));
+                if !skip {
+                    let app_name = classify::pretty_app(&raw);
+                    let mut category = classify::category(&raw);
+                    if category == "coding" {
+                        last_dev = Some(Instant::now());
+                    } else if classify::is_ai_assistant(&raw)
+                        && last_dev.map_or(false, |t| t.elapsed() < DEV_WINDOW)
+                    {
+                        // pairing with Claude on the code you're writing — work, not chatting
+                        category = "coding";
+                        last_dev = Some(Instant::now());
+                    }
+                    if matches!(category, "editing" | "music" | "design") {
+                        if let Ok(mut r) = recent.lock() {
+                            r.insert(category, (Instant::now(), app_name.clone()));
+                        }
+                    }
+
+                    let media = classify::media(&raw, &win.title);
+                    let playing = media.as_ref().map_or(false, |m| {
+                        matches!(
+                            m.kind.as_str(),
+                            "movie" | "episode" | "video" | "clip" | "stream"
+                        )
+                    }) && crate::screen::keeps_display_awake(win.process_id as i64, &raw);
+                    let call = classify::in_call(&raw, &win.title);
+                    let scene = classify::scene(category, media.as_ref(), call);
+                    let titles_ok = cfg.track_projects;
+                    let project = if titles_ok {
+                        classify::project(&raw, &win.title)
+                    } else {
+                        String::new()
+                    };
+                    // live context for the pet to notice (never stored): the file
+                    // you're in, unsaved changes, a call, what's playing
+                    let file = if titles_ok
+                        && matches!(category, "coding" | "editing" | "design" | "music")
+                    {
+                        classify::file_in_title(&win.title)
+                    } else {
+                        String::new()
+                    };
+                    let song = if titles_ok {
+                        match media.as_ref() {
+                            Some(m) if m.kind == "song" || m.kind == "podcast" => {
+                                if m.artist.is_empty() {
+                                    m.title.clone()
+                                } else {
+                                    format!("{} • {}", m.title, m.artist)
+                                }
+                            }
+                            _ => classify::spotify_song(&raw, &win.title),
+                        }
+                    } else {
+                        String::new()
+                    };
+                    info = Some(FrontInfo {
+                        app_name,
+                        category,
+                        scene,
+                        media,
+                        project,
+                        file,
+                        song,
+                        call,
+                        edited: titles_ok && classify::title_edited(&win.title),
+                        playing,
+                    });
+                }
+            }
+
+            let playing_video = info.as_ref().map_or(false, |i| {
+                i.playing
+                    || (!cfg!(target_os = "macos")
+                        && i.scene == "watching"
+                        && i.media.is_some())
+            });
 
             let payload;
-            if idle >= idle_limit && !watching {
+            if idle >= idle_limit && !playing_video {
                 // You're away: pet naps, the current stretch ends.
                 if away_since.is_none() {
                     let now = Instant::now();
@@ -68,10 +166,18 @@ pub fn start(
                 }
                 if idle >= 5 * 60 {
                     busy_secs = 0; // a 5 min break counts as a real break
+                    non_work_secs = 0;
                     nudged = false;
                 }
-                payload =
-                    json!({ "state": "sleepy", "app": "", "project": "", "category": "away" });
+                payload = json!({
+                    "state": "sleepy",
+                    "app": "",
+                    "project": "",
+                    "category": "away",
+                    "scene": "away",
+                    "media": null,
+                    "playing": false,
+                });
             } else {
                 if let Some(t) = away_since.take() {
                     let mins = t.elapsed().as_secs() / 60;
@@ -90,45 +196,20 @@ pub fn start(
                     }
                 }
 
-                let win = match front {
-                    Some(w) => w,
+                let FrontInfo {
+                    app_name,
+                    category,
+                    scene,
+                    media,
+                    project,
+                    file,
+                    song,
+                    call,
+                    edited,
+                    playing,
+                } = match info {
+                    Some(i) => i,
                     None => continue,
-                };
-                let raw = classify::app_name_from_path(&win.process_path);
-                let lower = raw.to_lowercase();
-                if lower.contains("desk pet")
-                    || lower.contains("desk-pet")
-                    || lower.contains("deskpet")
-                {
-                    continue; // that's me
-                }
-                if cfg
-                    .ignore_apps
-                    .iter()
-                    .any(|i| !i.trim().is_empty() && lower.contains(&i.trim().to_lowercase()))
-                {
-                    continue;
-                }
-                let app_name = classify::pretty_app(&raw);
-                let mut category = classify::category(&raw);
-                if category == "coding" {
-                    last_dev = Some(Instant::now());
-                } else if classify::is_ai_assistant(&raw)
-                    && last_dev.map_or(false, |t| t.elapsed() < DEV_WINDOW)
-                {
-                    // pairing with Claude on the code you're writing — work, not chatting
-                    category = "coding";
-                    last_dev = Some(Instant::now());
-                }
-                if matches!(category, "editing" | "music" | "design") {
-                    if let Ok(mut r) = recent.lock() {
-                        r.insert(category, (Instant::now(), app_name.clone()));
-                    }
-                }
-                let project = if cfg.track_projects {
-                    classify::project(&raw, &win.title)
-                } else {
-                    String::new()
                 };
 
                 let mut greet: Option<(String, serde_json::Value)> = None;
@@ -159,11 +240,21 @@ pub fn start(
                     let _ = app.emit("say", extra);
                 }
 
-                if !watching {
-                    busy_secs += TICK; // a movie isn't a work stretch
+                // Break nudges are about a work stretch. A movie, a show, music or
+                // a game is rest: it doesn't add to busy time, and five minutes of
+                // it resets the stretch.
+                if scene == "work" {
+                    busy_secs += TICK;
+                    non_work_secs = 0;
+                } else {
+                    non_work_secs += TICK;
+                    if non_work_secs >= 5 * 60 {
+                        busy_secs = 0;
+                        nudged = false;
+                    }
                 }
                 let break_limit = cfg.break_reminder_minutes * 60;
-                if break_limit > 0 && busy_secs >= break_limit && !nudged {
+                if break_limit > 0 && scene == "work" && busy_secs >= break_limit && !nudged {
                     nudged = true;
                     let _ = app.emit(
                         "say",
@@ -176,6 +267,13 @@ pub fn start(
                     "app": app_name,
                     "project": project,
                     "category": category,
+                    "scene": scene,
+                    "media": media,
+                    "playing": playing,
+                    "file": file,
+                    "edited": edited,
+                    "call": call,
+                    "song": song,
                 });
             }
 

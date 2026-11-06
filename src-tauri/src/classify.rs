@@ -41,6 +41,25 @@ pub fn pretty_app(app: &str) -> String {
         ("gamemaker", "GameMaker"),
         ("clipstudio", "Clip Studio Paint"),
         ("devenv", "Visual Studio"),
+        ("iina", "IINA"),
+        ("vlc", "VLC"),
+        ("quicktime", "QuickTime Player"),
+        ("infuse", "Infuse"),
+        ("plex", "Plex"),
+        ("mpv", "mpv"),
+        ("movist", "Movist"),
+        ("elmedia", "Elmedia"),
+        ("spotify", "Spotify"),
+        ("tidal", "TIDAL"),
+        ("soundcloud", "SoundCloud"),
+        ("audible", "Audible"),
+        ("deezer", "Deezer"),
+        ("kindle", "Kindle"),
+        ("netflix", "Netflix"),
+        ("disney+", "Disney+"),
+        ("prime video", "Prime Video"),
+        ("hulu", "Hulu"),
+        ("crunchyroll", "Crunchyroll"),
     ];
     for (needle, nice) in map {
         if *needle == "code" {
@@ -174,9 +193,36 @@ pub fn category(app: &str) -> &'static str {
         "epic games",
     ]) {
         "gaming"
-    } else if has(&["spotify", "music", "tidal", "soundcloud", "podcasts", "vlc", "iina", "quicktime", "netflix", "youtube"]) {
-        // listening / watching, not making
+    } else if has(&["spotify", "music", "tidal", "soundcloud", "podcasts", "audible", "deezer", "qobuz"]) {
+        // listening, not making
         "listening"
+    } else if has(&[
+        "iina",
+        "vlc",
+        "quicktime",
+        "infuse",
+        "plex",
+        "mpv",
+        "movist",
+        "elmedia",
+        "kmplayer",
+        "potplayer",
+        "netflix",
+        "prime video",
+        "disney+",
+        "hulu",
+        "hbo max",
+        "paramount+",
+        "peacock",
+        "crunchyroll",
+        "apple tv",
+        "youtube",
+        "twitch",
+    ]) {
+        // watching, not making
+        "watching"
+    } else if has(&["kindle", "books", "calibre", "adobe reader", "foxit"]) {
+        "reading"
     } else if has(&[
         "claude", "chatgpt", "discord", "messages", "slack", "whatsapp", "telegram", "mail", "outlook", "zoom", "teams",
         "facetime",
@@ -229,7 +275,13 @@ pub fn project(app: &str, title: &str) -> String {
     }
     let cat = category(app);
     // Browsers / chat: the title is a web page or a person — not a project. Keep it private.
-    if cat == "browsing" || cat == "chatting" || cat == "listening" || cat == "other" {
+    if cat == "browsing"
+        || cat == "chatting"
+        || cat == "listening"
+        || cat == "watching"
+        || cat == "reading"
+        || cat == "other"
+    {
         return String::new();
     }
     let lower_app = app.to_lowercase();
@@ -375,6 +427,813 @@ fn clean(s: &str) -> String {
     out
 }
 
+// ---------------------------------------------------------------- live screen context
+// Little things the pet can notice from the front window's title. Nothing here
+// is stored; it's only used in the moment ("you just saved", "you're in a call").
+
+/// The file you're working on, if the title shows one ("main.rs — pong — VS Code" → "main.rs").
+pub fn file_in_title(title: &str) -> String {
+    for part in title.split(|c| c == '—' || c == '–' || c == '|').flat_map(|p| p.split(" - ")) {
+        let c = clean(part);
+        if looks_like_file(&c) && !c.contains('/') && !c.contains("://") && c.len() <= 40 {
+            return c;
+        }
+    }
+    String::new()
+}
+
+/// Unsaved changes, going by the usual title markers: "● file" (VS Code),
+/// "*file" or "file *" (many editors, Photoshop), "— Edited" (Mac apps).
+pub fn title_edited(title: &str) -> bool {
+    let t = title.trim();
+    t.starts_with('●') || t.starts_with('•') || t.starts_with('*') || t.ends_with(" *") || t.ends_with('*') && t.contains(" @ ")
+        || t.contains("— Edited") || t.contains("- Edited") || t.contains("(Edited)")
+}
+
+/// In a call or meeting right now? (Only a yes/no ever leaves this function.)
+pub fn in_call(app: &str, title: &str) -> bool {
+    let a = app.to_lowercase();
+    let t = title.to_lowercase();
+    if a.contains("zoom") && !t.is_empty() && !t.contains("zoom workplace") && t != "zoom" { return true; }
+    if a.contains("facetime") && !t.is_empty() && t != "facetime" { return true; }
+    if (a.contains("teams") || a.contains("webex")) && (t.contains("meeting") || t.contains("call")) { return true; }
+    if a.contains("slack") && t.contains("huddle") { return true; }
+    if a.contains("discord") && (t.contains("voice") || t.contains("stage")) { return true; }
+    // a meeting tab in the browser
+    t.starts_with("meet - ") || t.contains("google meet") || t.contains("| microsoft teams") && t.contains("meeting")
+}
+
+/// What Spotify is playing, when it's the front window ("Song • Artist" / "Artist - Song").
+pub fn spotify_song(app: &str, title: &str) -> String {
+    if !app.to_lowercase().contains("spotify") { return String::new(); }
+    let t = title.trim();
+    let l = t.to_lowercase();
+    if t.is_empty() || l.starts_with("spotify") { return String::new(); } // paused / home screen
+    t.chars().take(60).collect()
+}
+
+// ---------------------------------------------------------------- media
+// What's playing, not just which app is open. This is all in-memory: a title is
+// read from the front window, cleaned up for the pet, and never stored.
+
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
+pub struct Media {
+    /// movie | episode | video | clip | stream | song | podcast
+    pub kind: String,
+    /// what a person would call it ("Dune Part Two", "Andor")
+    pub title: String,
+    /// for episodes: the show name
+    pub show: String,
+    /// for songs: the artist
+    pub artist: String,
+    pub year: u32,
+    pub season: u32,
+    pub episode: u32,
+}
+
+pub fn is_video_app(app: &str) -> bool {
+    let l = app.to_lowercase();
+    [
+        "iina", "vlc", "quicktime", "infuse", "plex", "mpv", "movist", "elmedia", "kmplayer",
+        "potplayer", "netflix", "prime video", "disney+", "hulu", "hbo max", "paramount+",
+        "peacock", "crunchyroll", "apple tv", "youtube", "twitch",
+    ]
+    .iter()
+    .any(|w| mentions(&l, w))
+}
+
+pub fn is_audio_app(app: &str) -> bool {
+    let l = app.to_lowercase();
+    ["spotify", "music", "tidal", "soundcloud", "podcasts", "audible", "deezer", "qobuz"]
+        .iter()
+        .any(|w| mentions(&l, w))
+}
+
+/// The kind of moment this is: what the pet should assume you're doing.
+pub fn scene(category: &str, media: Option<&Media>, in_call: bool) -> &'static str {
+    if in_call {
+        return "meeting";
+    }
+    match category {
+        "editing" | "music" | "design" | "coding" => "work",
+        "watching" => "watching",
+        "listening" => "listening",
+        "gaming" => "gaming",
+        "reading" => "reading",
+        "browsing" | "chatting" | "other" => match media.map(|m| m.kind.as_str()) {
+            Some("movie") | Some("episode") | Some("video") | Some("clip") | Some("stream") => "watching",
+            Some("song") | Some("podcast") => "listening",
+            _ => match category {
+                "browsing" => "browsing",
+                "chatting" => "chatting",
+                _ => "other",
+            },
+        },
+        _ => "other",
+    }
+}
+
+#[cfg(test)]
+pub fn is_leisure(scene: &str) -> bool {
+    matches!(scene, "watching" | "listening" | "gaming" | "reading" | "browsing" | "chatting")
+}
+
+fn is_app_or_site(s: &str) -> bool {
+    let l = s.trim().to_lowercase();
+    if l.is_empty() {
+        return false;
+    }
+    [
+        "iina", "vlc", "quicktime", "infuse", "plex", "mpv", "movist", "elmedia", "netflix",
+        "youtube", "twitch", "disney+", "prime video", "hulu", "hbo max", "paramount+", "peacock",
+        "crunchyroll", "apple tv", "spotify", "music", "tidal", "soundcloud", "podcasts",
+        "audible", "deezer", "qobuz", "google chrome", "chrome", "safari", "firefox", "arc",
+        "microsoft edge", "brave", "opera",
+    ]
+    .iter()
+    .any(|w| {
+        if l == *w {
+            return true;
+        }
+        // "Spotify Premium", "Apple TV+", "Google Chrome Helper": an app name plus
+        // a suffix. Not "Brave.2012" or "The Music Man" — those are real titles.
+        match l.strip_prefix(w) {
+            Some(rest) => rest.starts_with(' ') || rest.starts_with('+'),
+            None => false,
+        }
+    })
+}
+
+fn strip_title_tail(raw: &str) -> String {
+    let mut s = raw.trim().to_string();
+    loop {
+        let mut changed = false;
+        for sep in [" | ", " — ", " – ", " - "] {
+            if let Some((a, b)) = s.rsplit_once(sep) {
+                if is_app_or_site(b) {
+                    s = a.trim().to_string();
+                    changed = true;
+                    break;
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    // trailing "(IINA)" / "[IINA]"
+    if let Some(i) = s.rfind('(') {
+        if s.ends_with(')') && is_app_or_site(&s[i + 1..s.len() - 1]) {
+            s = s[..i].trim().to_string();
+        }
+    }
+    if let Some(i) = s.rfind('[') {
+        if s.ends_with(']') && is_app_or_site(&s[i + 1..s.len() - 1]) {
+            s = s[..i].trim().to_string();
+        }
+    }
+    s
+}
+
+fn strip_title_prefix(raw: &str) -> String {
+    let mut s = raw.trim().to_string();
+    loop {
+        let mut changed = false;
+        for sep in [" | ", " — ", " – ", " - "] {
+            if let Some((a, b)) = s.split_once(sep) {
+                if is_app_or_site(a) {
+                    s = b.trim().to_string();
+                    changed = true;
+                    break;
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    s
+}
+
+fn strip_web_noise(s: &str) -> String {
+    let mut t = s.trim().to_string();
+    let low = t.to_lowercase();
+    for p in [
+        "watch ",
+        "stream ",
+        "youtube: ",
+        "prime video: ",
+        "prime video - ",
+        "netflix: ",
+    ] {
+        if low.starts_with(p) {
+            t = t[p.len()..].trim().to_string();
+            break;
+        }
+    }
+    t
+}
+
+fn last_path_component(s: &str) -> String {
+    s.rsplit(|c| c == '/' || c == '\\')
+        .next()
+        .unwrap_or(s)
+        .trim()
+        .to_string()
+}
+
+fn strip_media_ext(s: &str) -> String {
+    const EXTS: &[&str] = &[
+        "mkv", "mp4", "m4v", "mov", "avi", "webm", "mpg", "mpeg", "wmv", "flv", "ts", "m2ts",
+        "mp3", "wav", "flac", "m4a", "aac", "ogg", "opus",
+    ];
+    if let Some((base, ext)) = s.rsplit_once('.') {
+        if EXTS.contains(&ext.to_lowercase().as_str()) {
+            return base.to_string();
+        }
+    }
+    s.to_string()
+}
+
+fn is_technical_group(s: &str) -> bool {
+    let t = s.trim().to_lowercase();
+    if t.is_empty() {
+        return true;
+    }
+    let digits: String = t.chars().filter(|c| c.is_ascii_digit()).collect();
+    if digits.len() == 4 {
+        if let Ok(y) = digits.parse::<u32>() {
+            if (1900..=2099).contains(&y) {
+                return true;
+            }
+        }
+    }
+    t.chars().all(|c| {
+        c.is_ascii_digit() || matches!(c, 'p' | 'k' | 'x' | ' ' | '.' | '-' | '+' | '/' | '@' | 'h' | 'z' | 'f' | 's')
+    }) || t.contains("1080")
+        || t.contains("2160")
+        || t.contains("720")
+        || t.contains("480")
+        || t.contains("web")
+        || t.contains("blu")
+        || t.contains("hdr")
+        || t.contains("x26")
+        || t.contains("h26")
+        || t.contains("hevc")
+        || t.contains("avc")
+}
+
+fn strip_groups(s: &str) -> String {
+    let mut out = String::new();
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '[' {
+            for d in chars.by_ref() {
+                if d == ']' {
+                    break;
+                }
+            }
+        } else if c == '(' {
+            let mut inside = String::new();
+            let mut closed = false;
+            for d in chars.by_ref() {
+                if d == ')' {
+                    closed = true;
+                    break;
+                }
+                inside.push(d);
+            }
+            if closed && !is_technical_group(&inside) {
+                out.push('(');
+                out.push_str(&inside);
+                out.push(')');
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn collapse(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn read_num(s: &str, from: usize) -> Option<(u32, usize)> {
+    let b = s.as_bytes();
+    let mut i = from.min(b.len());
+    while i < b.len() && !b[i].is_ascii_digit() {
+        i += 1;
+    }
+    if i >= b.len() {
+        return None;
+    }
+    let mut n = 0u32;
+    while i < b.len() && b[i].is_ascii_digit() {
+        n = n * 10 + (b[i] - b'0') as u32;
+        i += 1;
+    }
+    Some((n, i))
+}
+
+fn find_ci(hay: &str, needle: &str) -> Option<usize> {
+    let h = hay.as_bytes();
+    let n = needle.as_bytes();
+    if n.is_empty() || h.len() < n.len() {
+        return None;
+    }
+    (0..=h.len() - n.len()).find(|&i| {
+        h[i..i + n.len()]
+            .iter()
+            .zip(n)
+            .all(|(a, b)| a.eq_ignore_ascii_case(b))
+    })
+}
+
+/// Find "S02E03", "1x02", "Season 2 Episode 3", "Episode 3", or an anime-style "Show - 12".
+fn parse_episode(s: &str) -> Option<(usize, usize, u32, u32)> {
+    let b = s.as_bytes();
+
+    // S02E03
+    let mut i = 0;
+    while i + 3 < b.len() {
+        if (b[i] == b's' || b[i] == b'S') && b[i + 1].is_ascii_digit() {
+            let mut j = i + 1;
+            let mut season = 0u32;
+            while j < b.len() && b[j].is_ascii_digit() {
+                season = season * 10 + (b[j] - b'0') as u32;
+                j += 1;
+            }
+            let mut k = j;
+            while k < b.len() && matches!(b[k], b' ' | b'.' | b'_' | b'-') {
+                k += 1;
+            }
+            if k < b.len()
+                && (b[k] == b'e' || b[k] == b'E')
+                && k + 1 < b.len()
+                && b[k + 1].is_ascii_digit()
+            {
+                let mut l = k + 1;
+                let mut ep = 0u32;
+                while l < b.len() && b[l].is_ascii_digit() {
+                    ep = ep * 10 + (b[l] - b'0') as u32;
+                    l += 1;
+                }
+                if season <= 99 && ep <= 999 {
+                    return Some((i, l, season, ep));
+                }
+            }
+        }
+        i += 1;
+    }
+
+    // 1x02 (but not 1920x1080)
+    for i in 1..b.len().saturating_sub(1) {
+        if (b[i] == b'x' || b[i] == b'X') && b[i - 1].is_ascii_digit() && b[i + 1].is_ascii_digit() {
+            let mut start = i - 1;
+            let mut season = (b[start] - b'0') as u32;
+            let mut mul = 10;
+            while start > 0 && b[start - 1].is_ascii_digit() {
+                start -= 1;
+                season += (b[start] - b'0') as u32 * mul;
+                mul *= 10;
+            }
+            let mut end = i + 1;
+            let mut ep = 0u32;
+            while end < b.len() && b[end].is_ascii_digit() {
+                ep = ep * 10 + (b[end] - b'0') as u32;
+                end += 1;
+            }
+            if season <= 99 && ep <= 999 {
+                return Some((start, end, season, ep));
+            }
+        }
+    }
+
+    // Season 2 Episode 3
+    if let Some(p) = find_ci(s, "season ") {
+        if let Some((season, d1)) = read_num(s, p + 7) {
+            if let Some(ep_pos) = find_ci(&s[d1..], "episode ") {
+                if let Some((ep, end)) = read_num(s, d1 + ep_pos + 8) {
+                    if season <= 99 && ep <= 999 {
+                        return Some((p, end, season, ep));
+                    }
+                }
+            }
+        }
+    }
+
+    // Episode 3
+    if let Some(p) = find_ci(s, "episode ") {
+        if let Some((ep, end)) = read_num(s, p + 8) {
+            if ep <= 999 {
+                return Some((p, end, 0, ep));
+            }
+        }
+    }
+
+    // [Group] Show - 12 (1080p)
+    if s.contains('[') {
+        if let Some(pos) = s.rfind(" - ") {
+            let after = &s[pos + 3..];
+            let ab = after.as_bytes();
+            let mut end = 0;
+            while end < ab.len() && ab[end].is_ascii_digit() {
+                end += 1;
+            }
+            if (1..=3).contains(&end) {
+                if let Ok(ep) = after[..end].parse::<u32>() {
+                    let rest = after[end..].trim_start();
+                    if rest.is_empty() || rest.starts_with('(') || rest.starts_with('[') {
+                        return Some((pos, pos + 3 + end, 0, ep));
+                    }
+                }
+            }
+        }
+    }
+
+    None
+}
+
+fn is_release_tag(t: &str) -> bool {
+    if t.is_empty() {
+        return false;
+    }
+    if t.ends_with('p') {
+        let n = &t[..t.len() - 1];
+        if n.chars().all(|c| c.is_ascii_digit())
+            && matches!(n, "360" | "480" | "576" | "720" | "1080" | "1440" | "2160" | "4320")
+        {
+            return true;
+        }
+    }
+    if t.starts_with("x264-")
+        || t.starts_with("x265-")
+        || t.starts_with("h264-")
+        || t.starts_with("h265-")
+        || t.starts_with("hevc-")
+    {
+        return true;
+    }
+    matches!(
+        t,
+        "4k" | "8k"
+            | "uhd"
+            | "fhd"
+            | "qhd"
+            | "hd"
+            | "sd"
+            | "webdl"
+            | "webrip"
+            | "web-dl"
+            | "bluray"
+            | "blu-ray"
+            | "brrip"
+            | "bdrip"
+            | "dvdrip"
+            | "hdtv"
+            | "hdrip"
+            | "remux"
+            | "hdcam"
+            | "dvdscr"
+            | "x264"
+            | "x265"
+            | "h264"
+            | "h265"
+            | "hevc"
+            | "avc"
+            | "av1"
+            | "vp9"
+            | "xvid"
+            | "divx"
+            | "10bit"
+            | "8bit"
+            | "hdr"
+            | "hdr10"
+            | "dv"
+            | "sdr"
+            | "aac"
+            | "ac3"
+            | "eac3"
+            | "dd"
+            | "ddp"
+            | "ddp5"
+            | "dts"
+            | "truehd"
+            | "atmos"
+            | "flac"
+            | "opus"
+            | "mp3"
+            | "proper"
+            | "repack"
+            | "internal"
+            | "multi"
+            | "dual"
+            | "subs"
+            | "subbed"
+            | "dubbed"
+            | "complete"
+    )
+}
+
+fn cut_tags(s: &str) -> String {
+    let toks: Vec<&str> = s.split_whitespace().collect();
+    let mut cut = toks.len();
+    for (i, t) in toks.iter().enumerate() {
+        let tl = t.to_lowercase();
+        let tl = tl.trim_matches(|c: char| c == '-' || c == ',' || c == ';' || c == '+');
+        if (tl == "h" || tl == "x")
+            && i + 1 < toks.len()
+            && matches!(toks[i + 1], "264" | "265")
+        {
+            cut = i;
+            break;
+        }
+        if (tl.starts_with("264-") || tl.starts_with("265-"))
+            && i > 0
+            && matches!(toks[i - 1], "h" | "x")
+        {
+            cut = i - 1;
+            break;
+        }
+        if is_release_tag(tl) {
+            cut = i;
+            break;
+        }
+    }
+    toks[..cut].join(" ")
+}
+
+fn title_case(s: &str) -> String {
+    let small = ["a", "an", "the", "and", "or", "of", "in", "on", "at", "to", "for", "with", "from", "by"];
+    s.split_whitespace()
+        .enumerate()
+        .map(|(i, w)| {
+            let lw = w.to_lowercase();
+            if i > 0 && small.contains(&lw.as_str()) {
+                return lw;
+            }
+            let mut out = String::new();
+            let mut upper = true;
+            for c in w.chars() {
+                if c.is_alphabetic() {
+                    if upper {
+                        out.extend(c.to_uppercase());
+                    } else {
+                        out.extend(c.to_lowercase());
+                    }
+                    upper = false;
+                } else {
+                    out.push(c);
+                    upper = !c.is_alphanumeric();
+                }
+            }
+            out
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn tidy(s: &str) -> String {
+    let mut t = collapse(s);
+    t = t
+        .trim_matches(|c: char| {
+            c == '-' || c == '–' || c == ':' || c == ',' || c == ';' || c == '|' || c == '/' || c == '.'
+        })
+        .to_string();
+    let has_letters = t.chars().any(|c| c.is_alphabetic());
+    let all_upper = t.chars().all(|c| !c.is_alphabetic() || c.is_uppercase());
+    if has_letters && (all_upper || t == t.to_lowercase()) {
+        t = title_case(&t);
+    }
+    t
+}
+
+fn split_year(s: &str) -> (String, u32) {
+    let toks: Vec<&str> = s.split_whitespace().collect();
+    let mut year_at = None;
+    for (i, t) in toks.iter().enumerate() {
+        let digits: String = t.chars().filter(|c| c.is_ascii_digit()).collect();
+        if digits.len() == 4 {
+            if let Ok(y) = digits.parse::<u32>() {
+                if (1900..=2099).contains(&y) {
+                    year_at = Some((i, y));
+                }
+            }
+        }
+    }
+    if let Some((i, year)) = year_at {
+        // A movie actually called "1917" or "2012" keeps its name.
+        if i > 0 {
+            return (toks[..i].join(" "), year);
+        }
+    }
+    (s.to_string(), 0)
+}
+
+fn clean_release(raw: &str) -> (String, u32) {
+    let s = strip_title_tail(raw);
+    let s = strip_title_prefix(&s);
+    let s = last_path_component(&s);
+    let s = strip_media_ext(&s);
+    let s = strip_groups(&s);
+    let s: String = s
+        .chars()
+        .map(|c| if c == '.' || c == '_' { ' ' } else { c })
+        .collect();
+    let s = collapse(&s);
+    let (s, year) = split_year(&s);
+    let s = cut_tags(&s);
+    (tidy(&s), year)
+}
+
+fn browser_site(title: &str) -> Option<&'static str> {
+    let t = title.to_lowercase();
+    if t.contains("youtube") {
+        return Some("clip");
+    }
+    if t.contains("twitch") {
+        return Some("stream");
+    }
+    if [
+        "netflix",
+        "disney+",
+        "prime video",
+        "hulu",
+        "hbo max",
+        "paramount+",
+        "peacock",
+        "crunchyroll",
+        "plex",
+        "apple tv",
+        "vimeo",
+    ]
+    .iter()
+    .any(|s| t.contains(s))
+    {
+        return Some("video");
+    }
+    None
+}
+
+/// The native app itself tells us the kind when it isn't a plain video player.
+fn native_site(app: &str) -> Option<&'static str> {
+    let a = app.to_lowercase();
+    if a.contains("youtube") {
+        return Some("clip");
+    }
+    if a.contains("twitch") {
+        return Some("stream");
+    }
+    if [
+        "netflix",
+        "disney+",
+        "prime video",
+        "hulu",
+        "hbo max",
+        "paramount+",
+        "peacock",
+        "crunchyroll",
+        "plex",
+        "apple tv",
+        "vimeo",
+    ]
+    .iter()
+    .any(|s| a.contains(s))
+    {
+        return Some("video");
+    }
+    None
+}
+
+fn split_music(s: &str) -> (String, String) {
+    for sep in [" • ", " — ", " – ", " - "] {
+        if let Some((a, b)) = s.split_once(sep) {
+            return (a.trim().to_string(), b.trim().to_string());
+        }
+    }
+    (s.trim().to_string(), String::new())
+}
+
+/// What's playing in this app, if it's a media app (or a browser showing a known
+/// video site). Returns None when there's nothing useful to say, so the pet
+/// can fall back to generic lines instead of making something up.
+pub fn media(app: &str, title: &str) -> Option<Media> {
+    let a = app.to_lowercase();
+    let raw_title = title.trim();
+    if raw_title.is_empty() {
+        return None;
+    }
+    let audio = is_audio_app(&a);
+    let video = is_video_app(&a);
+    let site = if category(app) == "browsing" {
+        browser_site(raw_title)
+    } else {
+        native_site(&a)
+    };
+    if !audio && !video && site.is_none() {
+        return None;
+    }
+
+    let raw = strip_title_tail(raw_title);
+    let raw = strip_title_prefix(&raw);
+    let raw = last_path_component(&raw);
+    let raw = strip_media_ext(&raw);
+    let raw = raw.trim().to_string();
+    if raw.is_empty() || is_app_or_site(&raw) {
+        return None;
+    }
+
+    if audio {
+        let low = raw.to_lowercase();
+        if low == "spotify"
+            || low.starts_with("spotify premium")
+            || low == "music"
+            || low == "tidal"
+            || low == "soundcloud"
+        {
+            return None;
+        }
+        let (song, artist) = split_music(&raw);
+        let song = tidy(&song);
+        if song.is_empty() {
+            return None;
+        }
+        let kind = if a.contains("podcast") || a.contains("audible") {
+            "podcast"
+        } else {
+            "song"
+        };
+        return Some(Media {
+            kind: kind.into(),
+            title: song,
+            artist: tidy(&artist),
+            ..Default::default()
+        });
+    }
+
+    let raw = strip_web_noise(&raw);
+    if let Some((start, end, season, ep)) = parse_episode(&raw) {
+        let show = clean_release(&raw[..start]).0;
+        let show = if show.is_empty() {
+            clean_release(&raw).0
+        } else {
+            show
+        };
+        let ep_title = clean_release(&raw[end..]).0;
+        // after "S03E01" comes the episode title, or just the year / release tags
+        let ep_title = if ep_title.chars().all(|c| c.is_ascii_digit()) {
+            String::new()
+        } else {
+            ep_title
+        };
+        let title = if ep_title.is_empty() {
+            show.clone()
+        } else {
+            ep_title
+        };
+        let title: String = title.chars().take(64).collect();
+        let show: String = show.chars().take(48).collect();
+        let year = clean_release(&raw).1;
+        return Some(Media {
+            kind: "episode".into(),
+            title,
+            show,
+            year,
+            season,
+            episode: ep,
+            ..Default::default()
+        });
+    }
+
+    let (title, year) = clean_release(&raw);
+    // "12" is an episode number, not a movie. "1917" is a movie.
+    if title.is_empty()
+        || (!title.chars().any(|c| c.is_alphabetic()) && title.chars().count() < 4)
+    {
+        return None;
+    }
+    let title: String = title.chars().take(64).collect();
+    let kind = match site {
+        Some("clip") => "clip",
+        Some("stream") => "stream",
+        Some("video") => {
+            if year > 0 {
+                "movie"
+            } else {
+                "video"
+            }
+        }
+        _ => "movie",
+    };
+    Some(Media {
+        kind: kind.into(),
+        title,
+        year,
+        ..Default::default()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -500,5 +1359,141 @@ mod tests {
         let p = std::path::Path::new("/Applications/Adobe Premiere Pro 2025/Adobe Premiere Pro 2025.app/Contents/MacOS/Adobe Premiere Pro 2025");
         assert_eq!(app_name_from_path(p), "Adobe Premiere Pro 2025");
         assert_eq!(category("Adobe Premiere Pro 2025"), "editing");
+    }
+
+    #[test]
+    fn screen_context() {
+        assert_eq!(file_in_title("● main.rs — pong — Visual Studio Code"), "main.rs");
+        assert_eq!(file_in_title("thumb_v3.psd @ 66.7% (Layer 1, RGB/8) *"), "thumb_v3.psd");
+        assert_eq!(file_in_title("Slack | general"), "");
+        assert!(title_edited("● main.rs — pong"));
+        assert!(title_edited("Notes.txt — Edited"));
+        assert!(!title_edited("main.rs — pong"));
+        assert!(in_call("zoom.us", "Zoom Meeting"));
+        assert!(!in_call("zoom.us", "Zoom Workplace"));
+        assert!(in_call("Google Chrome", "Meet - abc-defg-hij"));
+        assert!(!in_call("Google Chrome", "YouTube"));
+        assert_eq!(spotify_song("Spotify", "Spotify Premium"), "");
+        assert_eq!(spotify_song("Spotify", "Blinding Lights • The Weeknd"), "Blinding Lights • The Weeknd");
+    }
+
+    #[test]
+    fn watching_and_listening_are_different() {
+        assert_eq!(category("IINA"), "watching");
+        assert_eq!(category("VLC"), "watching");
+        assert_eq!(category("QuickTime Player"), "watching");
+        assert_eq!(category("Netflix"), "watching");
+        assert_eq!(category("Spotify"), "listening");
+        assert_eq!(category("Music"), "listening");
+        assert_eq!(category("Apple Music"), "listening");
+        assert_eq!(category("YouTube Music"), "listening");
+        assert_eq!(category("Kindle"), "reading");
+        assert_eq!(pretty_app("IINA"), "IINA");
+        assert_eq!(pretty_app("VLC"), "VLC");
+        assert_eq!(pretty_app("QuickTime Player"), "QuickTime Player");
+        assert_eq!(project("IINA", "Dune.Part.Two.2024.2160p.mkv — IINA"), "");
+    }
+
+    #[test]
+    fn release_names_become_movies() {
+        let m = media(
+            "IINA",
+            "Dune.Part.Two.2024.2160p.WEB-DL.DDP5.1.Atmos.H.265-FLUX.mkv — IINA",
+        )
+        .unwrap();
+        assert_eq!(m.kind, "movie");
+        assert_eq!(m.title, "Dune Part Two");
+        assert_eq!(m.year, 2024);
+
+        let m = media("IINA", "Spider-Man.Across.the.Spider-Verse.2023.1080p.BluRay.x264-GROUP.mkv").unwrap();
+        assert_eq!(m.kind, "movie");
+        assert_eq!(m.title, "Spider-Man Across the Spider-Verse");
+        assert_eq!(m.year, 2023);
+
+        // A number can be the whole title.
+        let m = media("IINA", "1917.2019.1080p.BluRay.x264-GROUP.mkv").unwrap();
+        assert_eq!(m.title, "1917");
+        assert_eq!(m.year, 2019);
+
+        // Plain, human file names still work.
+        let m = media("VLC", "Some Movie.mkv - VLC media player").unwrap();
+        assert_eq!(m.title, "Some Movie");
+    }
+
+    #[test]
+    fn release_names_become_episodes() {
+        let m = media("IINA", "Andor.S02E03.1080p.WEB.H264-GROUP.mkv").unwrap();
+        assert_eq!(m.kind, "episode");
+        assert_eq!(m.show, "Andor");
+        assert_eq!(m.title, "Andor");
+        assert_eq!((m.season, m.episode), (2, 3));
+
+        let m = media("IINA", "The.Bear.S03E01.2024.1080p.WEB-DL.mkv").unwrap();
+        assert_eq!(m.kind, "episode");
+        assert_eq!(m.show, "The Bear");
+        assert_eq!(m.title, "The Bear");
+        assert_eq!((m.season, m.episode), (3, 1));
+        assert_eq!(m.year, 2024);
+
+        // anime: [Group] Show - 12 (1080p)
+        let m = media("IINA", "[SubsPlease] Frieren - 12 (1080p) [ABCD1234].mkv").unwrap();
+        assert_eq!(m.kind, "episode");
+        assert_eq!(m.show, "Frieren");
+        assert_eq!(m.episode, 12);
+
+        // title after the marker
+        let m = media("IINA", "The.Bear.S03E01.Reckoning.1080p.WEB-DL.mkv").unwrap();
+        assert_eq!(m.title, "Reckoning");
+    }
+
+    #[test]
+    fn browser_media_is_recognised_without_touching_titles_elsewhere() {
+        let m = media("Google Chrome", "Dune: Part Two | Netflix").unwrap();
+        assert_eq!(m.kind, "video"); // streaming title without an episode marker
+        assert_eq!(m.title, "Dune: Part Two");
+
+        let m = media("Google Chrome", "How to make a desk pet - YouTube").unwrap();
+        assert_eq!(m.kind, "clip");
+        assert_eq!(m.title, "How to make a desk pet");
+
+        // The native YouTube / Twitch apps aren't movie players either.
+        let m = media("YouTube", "How to make a desk pet - YouTube").unwrap();
+        assert_eq!(m.kind, "clip");
+        assert_eq!(m.title, "How to make a desk pet");
+        let m = media("Twitch", "some_streamer - Twitch").unwrap();
+        assert_eq!(m.kind, "stream");
+        assert_eq!(m.title, "Some Streamer");
+
+        assert_eq!(media("Google Chrome", "GitHub - desk-pet"), None);
+        assert_eq!(media("IINA", "IINA"), None);
+
+        // A real movie whose name happens to look like an app/site must survive.
+        let m = media("IINA", "Brave.2012.1080p.BluRay.x264-GROUP.mkv").unwrap();
+        assert_eq!(m.title, "Brave");
+        assert_eq!(m.year, 2012);
+        let m = media("IINA", "The.Music.Man.1962.1080p.mkv").unwrap();
+        assert_eq!(m.title, "The Music Man");
+    }
+
+    #[test]
+    fn music_and_scenes() {
+        let m = media("Spotify", "Blinding Lights • The Weeknd").unwrap();
+        assert_eq!(m.kind, "song");
+        assert_eq!(m.title, "Blinding Lights");
+        assert_eq!(m.artist, "The Weeknd");
+
+        assert_eq!(media("Spotify", "Spotify Premium"), None);
+        assert_eq!(media("Music", "Music"), None);
+
+        assert_eq!(scene("editing", None, false), "work");
+        assert_eq!(scene("iina_fake", None, false), "other");
+        assert_eq!(scene("watching", None, false), "watching");
+        assert_eq!(scene("listening", None, false), "listening");
+        assert_eq!(scene("gaming", None, false), "gaming");
+        assert_eq!(scene("browsing", Some(&m), false), "listening");
+        assert_eq!(scene("browsing", None, false), "browsing");
+        assert_eq!(scene("coding", None, true), "meeting");
+        assert!(is_leisure("watching"));
+        assert!(!is_leisure("work"));
     }
 }

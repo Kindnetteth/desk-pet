@@ -193,6 +193,48 @@ fn cursor_pos(app: AppHandle) -> Option<(f64, f64)> {
     app.cursor_position().ok().map(|p| (p.x, p.y))
 }
 
+/// Is a mouse button held down anywhere on screen (not just over the pet)?
+/// Lets a bubble close when you click somewhere else, and tells the pet the
+/// moment you let go of it mid-throw.
+/// None where we can't tell (the pet then falls back to guessing from movement).
+#[tauri::command]
+fn mouse_down() -> Option<bool> {
+    mouse_down_impl()
+}
+
+#[cfg(target_os = "macos")]
+fn mouse_down_impl() -> Option<bool> {
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGEventSourceButtonState(state: i32, button: u32) -> bool;
+    }
+    // kCGEventSourceStateCombinedSessionState = 0; buttons: 0 left, 1 right
+    Some(unsafe { CGEventSourceButtonState(0, 0) || CGEventSourceButtonState(0, 1) })
+}
+
+#[cfg(target_os = "windows")]
+fn mouse_down_impl() -> Option<bool> {
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetAsyncKeyState(key: i32) -> i16;
+    }
+    // VK_LBUTTON = 1, VK_RBUTTON = 2; the high bit means "held right now"
+    Some(unsafe { (GetAsyncKeyState(1) as u16 & 0x8000) != 0 || (GetAsyncKeyState(2) as u16 & 0x8000) != 0 })
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn mouse_down_impl() -> Option<bool> {
+    None
+}
+
+/// Cursor (physical px) and whether a button is held, in one call: the pet's
+/// own drag loop asks this ~60 times a second while you're carrying it.
+#[tauri::command]
+fn pointer(app: AppHandle) -> Option<(f64, f64, Option<bool>)> {
+    let p = app.cursor_position().ok()?;
+    Some((p.x, p.y, mouse_down_impl()))
+}
+
 #[tauri::command]
 fn reveal_file(path: String) {
     reveal(&path);
@@ -226,14 +268,48 @@ async fn visitor_open(app: AppHandle, x: f64, y: f64, size: f64) -> Result<(), S
         .resizable(false)
         .shadow(false)
         .focused(false)
+        .focusable(false) // never "key": showing it must not pull you out of a full-screen app
         .visible(false)
         .visible_on_all_workspaces(true);
     #[cfg(target_os = "macos")]
     {
         b = b.accept_first_mouse(true);
     }
-    b.build().map(|_| ()).map_err(|e| e.to_string())
+    let w = b.build().map_err(|e| e.to_string())?;
+    let w2 = w.clone();
+    let _ = app.run_on_main_thread(move || float_everywhere(&w2));
+    Ok(())
 }
+
+/// Show a pet window on every Space, including over full-screen apps (Tauri's
+/// "all workspaces" alone doesn't cover full-screen Spaces), and keep it out of
+/// Exposé / ⌘` window cycling. Must run on the main thread.
+#[cfg(target_os = "macos")]
+fn float_everywhere(w: &tauri::WebviewWindow) {
+    use std::ffi::{c_void, CStr};
+    extern "C" {
+        fn sel_registerName(name: *const std::ffi::c_char) -> *mut c_void;
+        fn objc_msgSend();
+    }
+    // NSWindowCollectionBehavior: CanJoinAllSpaces | Stationary | IgnoresCycle | FullScreenAuxiliary
+    const BEHAVIOR: u64 = 1 | 16 | 64 | 256;
+    // NSStatusWindowLevel: above normal and floating windows, like menu-bar extras
+    const LEVEL: i64 = 25;
+    let Ok(ns) = w.ns_window() else { return };
+    if ns.is_null() {
+        return;
+    }
+    unsafe {
+        let send_u64: extern "C" fn(*mut c_void, *mut c_void, u64) = std::mem::transmute(objc_msgSend as *const ());
+        let send_i64: extern "C" fn(*mut c_void, *mut c_void, i64) = std::mem::transmute(objc_msgSend as *const ());
+        let sel = |n: &CStr| sel_registerName(n.as_ptr());
+        send_u64(ns, sel(c"setCollectionBehavior:"), BEHAVIOR);
+        send_i64(ns, sel(c"setLevel:"), LEVEL);
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn float_everywhere(_w: &tauri::WebviewWindow) {}
 
 #[tauri::command]
 fn visitor_close(app: AppHandle) {
@@ -255,6 +331,10 @@ fn restart_app(app: AppHandle) {
         if let Ok(mut s) = st.store.lock() {
             s.save();
         }
+    }
+    // let go of the single-instance lock, or the new copy would think we're a duplicate
+    if let Ok(mut l) = INSTANCE_LOCK.lock() {
+        l.take();
     }
     app.restart();
 }
@@ -552,7 +632,38 @@ fn on_tray_menu(app: &AppHandle, id: &str) {
 
 // ================================================================== main
 
+/// Only one Desk Pet at a time: login can start it twice (a LaunchAgent plus a
+/// Login Item), and two pets fighting over the screen is no fun. The OS drops
+/// the lock when the process exits, so a crash never leaves it stuck.
+static INSTANCE_LOCK: Mutex<Option<std::fs::File>> = Mutex::new(None);
+
+fn single_instance() -> bool {
+    let dir = store::data_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let Ok(f) = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(dir.join("desk-pet.lock"))
+    else {
+        return true; // can't make a lock file: don't refuse to start over it
+    };
+    match f.try_lock() {
+        Ok(()) => {
+            if let Ok(mut l) = INSTANCE_LOCK.lock() {
+                *l = Some(f); // held for the life of the app
+            }
+            true
+        }
+        Err(std::fs::TryLockError::WouldBlock) => false,
+        Err(_) => true,
+    }
+}
+
 fn main() {
+    if !single_instance() {
+        return;
+    }
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             get_recap,
@@ -581,12 +692,21 @@ fn main() {
             visitor_close,
             pet_event,
             set_tray_icon,
-            cursor_pos
+            cursor_pos,
+            mouse_down,
+            pointer
         ])
         .setup(|app| {
             // Mac: no Dock icon, just the pet + a menu-bar icon
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            if let Some(w) = app.get_webview_window("main") {
+                // The pet never becomes the "key" window, so when it shows up or talks
+                // macOS doesn't treat Desk Pet as the app you're using and swipe you
+                // to another Space (out of a full-screen app). Clicks still work.
+                let _ = w.set_focusable(false);
+                float_everywhere(&w);
+            }
 
             let data_dir = store::data_dir();
             let settings = Arc::new(RwLock::new(store::Settings::load_or_create(&data_dir)));

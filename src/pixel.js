@@ -84,6 +84,9 @@
       case "love":
         px(g, x - 1, y, "#ff3d6e"); px(g, x + 1, y, "#ff3d6e"); px(g, x - 1, y + 1, "#ff3d6e");
         px(g, x, y + 1, "#ff3d6e"); px(g, x + 1, y + 1, "#ff3d6e"); px(g, x, y + 2, "#ff3d6e"); break;
+      case "dizzy": // big round swirly eyes (not x's: those look like it died)
+        for (const [dx, dy] of [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]]) px(g, x + dx, y + dy, D);
+        px(g, x, y, IR || HL); break;
       case "surprised":
         px(g, x, y - 1, D); px(g, x + 1, y - 1, D); px(g, x, y, IR || D); px(g, x + 1, y, HL); px(g, x, y + 1, D); px(g, x + 1, y + 1, D); break;
       default:
@@ -110,10 +113,106 @@
 
   // ---------------------------------------------------------------- four-legged rig (cats, dogs, fox, dragon)
   // Stand pose: body centred (14, 22.5), head centred (23, 16.5), facing right.
+  // a leg as an angled stick (for running, jumping, dangling): from hip/shoulder to paw
+  function stick(g, x1, y1, x2, y2, w, mat, paw) {
+    capsule(g, x1, y1, x2, y2, w / 2, mat);
+    if (paw) rect(g, Math.round(x2 - w / 2), Math.round(y2 - 0.5), w, 1, paw);
+  }
+  // the body + head for the action poses; dx/dy move the body, hx/hy the head
+  function actionBody(g, p, o, by, hx, hy, rx) {
+    const oy = o.dy || 0;
+    ellipse(g, 14, by + oy, (o.bodyRx || 8) + (rx || 0), o.bodyRy || 4.4, "fur");
+    if (o.belly) ellipse(g, 15, by + oy + 3.3, 5.5, 1.4, "belly");
+    o.extra && o.extra(g, p, "stand", by - 22.5);
+    const H = { x: (o.headX || 23) + hx, y: 16.5 + oy + (o.headDy || 0) + hy };
+    o.ears(g, H.x, H.y, p);
+    ellipse(g, H.x, H.y, o.headRx || 5.3, o.headRy || 4.7, o.headMat || "fur");
+    o.muzzle && o.muzzle(g, H.x, H.y);
+    return H;
+  }
+
   function quad(g, p, o) {
     const bob = p.mode === "walk" && (p.phase === 1 || p.phase === 3) ? -1 : 0;
     let H; // head centre
-    if (p.mode === "sleep") {
+    const L = 31 - (o.legTop || 25) + 1;                 // leg length (short for corgis, hamsters…)
+    const w = o.legW || 2, near = o.legNear || "fur", far = o.legFar || "fur2";
+    const lx = o.legX || [8, 10, 18, 20];
+    if (p.mode === "run" && (p.gait === "scurry" || p.gait === "lumber")) {
+      // short legs going like mad / a heavy rolling run: the walk cycle, just much faster
+      return quad(g, { ...p, mode: "walk" }, o);
+    }
+    if (p.mode === "run" && p.gait === "prance") {
+      // high knees: one front leg lifted up and forward, head and tail held high
+      const ph = p.phase % 4, by = [21.5, 21, 21.5, 21][ph], top = by + 2.5 + (o.dy || 0);
+      o.tail(g, p, "stand", -2);
+      o.back && o.back(g, p, "stand", by - 22.5);
+      const up = ph < 2 ? 2 : 3; // which front leg is raised
+      lx.forEach((x, i) => {
+        const front = i >= 2, raised = i === up;
+        const ex = raised ? x + w / 2 + 3 : x + w / 2 + (front ? 0.5 : (ph % 2 ? -1.5 : 0.5));
+        const ey = raised ? top + L * 0.45 : 31;
+        stick(g, x + w / 2, top, ex, ey, w, i % 2 ? near : far, o.paw);
+      });
+      H = actionBody(g, p, o, by, 0, -1.5, 0);
+    } else if (p.mode === "run") {
+      // a gallop: stretch out, fly with legs tucked, gather under, push off
+      const ph = p.phase % 4;
+      const by = [22, 20.5, 22.5, 21.2][ph], top = by + 2.5 + (o.dy || 0);
+      o.tail(g, { ...p, tail: ph % 2 }, "stand", by - 22.5 - 3); // tail streams out behind
+      o.back && o.back(g, p, "stand", by - 22.5);
+      const reach = Math.min(L, 6) * 0.9;
+      const legsAt = [
+        // [backFar, backNear, frontFar, frontNear] paw offsets (dx, dy) from each hip
+        [[-reach, L - 1], [-reach + 1, L - 1.5], [reach, L - 1.5], [reach - 0.5, L - 1]], // stretched out
+        [[1.5, L * 0.55], [2.5, L * 0.5], [-1.5, L * 0.55], [-0.5, L * 0.5]],             // tucked, airborne
+        [[reach * 0.7, L], [reach * 0.5, L - 0.5], [-reach * 0.6, L], [-reach * 0.4, L - 0.5]], // gathered under
+        [[-reach * 0.6, L - 0.5], [-reach * 0.3, L], [reach * 0.3, L - 0.5], [reach * 0.6, L]],  // pushing off
+      ][ph];
+      lx.forEach((x, i) => stick(g, x + w / 2, top, x + w / 2 + legsAt[i][0], Math.min(31, top + legsAt[i][1]), w, i % 2 ? near : far, o.paw));
+      H = actionBody(g, p, o, by, ph === 0 ? 1 : 0.5, [0.5, -1.5, 0.5, -0.8][ph] - (p.gait === "dog" ? 1 : 0), ph === 0 ? 0.6 : 0);
+    } else if (p.mode === "air") {
+      return quad(g, { ...p, mode: "run", phase: 0, gait: "bound" }, o); // flying: a full stretched-out leap
+    } else if (p.mode === "flail") {
+      // flying, the stubby-legged way: all four legs splayed out and kicking, head up, tail up
+      const ph = p.phase % 2, by = 20.5, top = by + 2.5 + (o.dy || 0);
+      const reach = Math.max(3, Math.min(L, 5.5)), kick = ph ? 1.4 : -1.4;
+      o.tail(g, p, "stand", -3);
+      o.back && o.back(g, p, "stand", -2);
+      // [backFar, backNear, frontFar, frontNear]: back legs kick out behind, front legs reach forward
+      const ends = [[-reach, reach * 0.7 + kick], [-reach + 1, reach * 0.9 - kick], [reach, reach * 0.5 - kick], [reach + 0.5, reach * 0.8 + kick]];
+      lx.forEach((x, i) => stick(g, x + w / 2, top, x + w / 2 + ends[i][0], Math.min(31, top + ends[i][1]), w, i % 2 ? near : far, o.paw));
+      H = actionBody(g, p, o, by, 0.5, -2.5, 0);
+    } else if (p.mode === "dangle") {
+      // (old in-the-air shape, kept for reference: legs hanging down)
+      const by = 19;
+      o.tail(g, p, "stand", -4);
+      o.back && o.back(g, p, "stand", -3.5);
+      const top = by + 2.5 + (o.dy || 0), hang = Math.min(L, 6);
+      [[-1, hang], [0.5, hang - 0.5], [1, hang], [-0.5, hang - 0.5]].forEach(([dx, dy], i) => stick(g, lx[i] + w / 2, top, lx[i] + w / 2 + dx, top + dy, w, i % 2 ? near : far, o.paw));
+      H = actionBody(g, p, o, by, -0.5, -3.5, -0.4);
+    } else if (p.mode === "crouch") {
+      // winding up for a jump: low to the ground, legs bent
+      const by = 24.6;
+      o.tail(g, p, "stand", 1);
+      o.back && o.back(g, p, "stand", 2);
+      const top = by + 2.4 + (o.dy || 0);
+      lx.forEach((x, i) => rect(g, x, Math.min(top, 30), w, Math.max(1, 32 - Math.min(top, 30)), i % 2 ? near : far));
+      H = actionBody(g, p, o, by, 0, 2.2, 0.8);
+    } else if (p.mode === "bow") {
+      // the play bow: chest down, rear up, tail high. "let's play!"
+      o.tail(g, p, "stand", -3);
+      o.back && o.back(g, p, "stand", -2);
+      const oy = o.dy || 0;
+      rect(g, lx[0], 23 + oy, w, 9 - oy, far); rect(g, lx[1], 23 + oy, w, 9 - oy, near);   // back legs, straight
+      stick(g, lx[2] + 1, 28, lx[2] + 5, 30.5, w, far, o.paw); stick(g, lx[3] + 1, 28.5, lx[3] + 6, 30.8, w, near, o.paw); // front legs flat out
+      ellipse(g, 11, 20.5 + oy, (o.bodyRx || 8) * 0.6, o.bodyRy || 4.4, "fur");
+      ellipse(g, 17, 25 + oy, (o.bodyRx || 8) * 0.6, (o.bodyRy || 4.4) - 0.3, "fur");
+      const Hh = { x: (o.headX || 23) + 0.5, y: 22.5 + oy };
+      o.ears(g, Hh.x, Hh.y, p);
+      ellipse(g, Hh.x, Hh.y, o.headRx || 5.3, o.headRy || 4.7, o.headMat || "fur");
+      o.muzzle && o.muzzle(g, Hh.x, Hh.y);
+      H = Hh;
+    } else if (p.mode === "sleep") {
       H = { x: 21.5, y: 26.8 };
       o.tail(g, p, "sleep", 0);
       o.back && o.back(g, p, "sleep", 0);
@@ -193,6 +292,7 @@
   // details drawn after outlining
   function quadFace(g, p, H, o, pal) {
     const sleeping = p.mode === "sleep";
+    if (p.mode === "run" && (p.gait === "dog" || p.gait === "scurry")) { px(g, H.x + 4, H.y + 2.6, "#ff6f8e"); px(g, H.x + 4, H.y + 3.5, "#ff6f8e"); } // tongue out, happy dog
     o.marks && o.marks(g, H, p);
     const ex = H.x + 1, ey = H.y - 1.5 + (sleeping ? 0.5 : 0);
     eyes(g, ex, ey, sleeping ? "closed" : p.eyes, pal);
@@ -205,6 +305,35 @@
     poly(g, [[hx + 0.2, hy - 4.2], [hx + 3.4, hy - 8.4], [hx + 4.4, hy - 1.8]], "fur");
   };
   const earInner = (g, H, color) => { px(g, H.x + 2.8, H.y - 6, color); px(g, H.x + 2.6, H.y - 5, color); };
+
+  // ---------------------------------------------------------------- how each animal moves fast
+  // bound: cats, fox, red panda (stretch-and-tuck)   dog: same idea, head up, tongue out
+  // scurry: short legs going like mad                 lumber: heavy, rolling bear-ish run
+  // prance: high-stepping unicorn                     hop: bunny, frog   waddle: penguin, duck
+  // float: ghost, owl (glide / flutter)               bounce: slime      march: robot
+  const GAITS = {
+    cat: "bound", blackcat: "bound", fox: "bound", redpanda: "bound", dragon: "bound",
+    shiba: "dog", corgi: "scurry", hamster: "scurry", raccoon: "scurry", axolotl: "scurry",
+    bear: "lumber", panda: "lumber", koala: "lumber", capybara: "lumber", pig: "lumber", sheep: "lumber",
+    unicorn: "prance", bunny: "hop", frog: "hop", penguin: "waddle", duck: "waddle",
+    ghost: "float", owl: "float", slime: "bounce", robot: "march",
+  };
+  const gaitOf = (species) => GAITS[species] || "bound";
+  // how each one flies when you throw it:
+  //   pose: which pose it holds in the air ("air" = its leap / wings-out shape, "front" = startled, facing you)
+  //   tilt: follows the arc nose-first, up to this many degrees (leapers)
+  //   wobble: flails side to side by this many degrees instead (round, stubby, floaty things)
+  const FLIGHT = {
+    bound: { pose: "air", tilt: 25 }, dog: { pose: "air", tilt: 25 }, prance: { pose: "air", tilt: 20 },
+    scurry: { pose: "flail", wobble: 8 }, lumber: { pose: "flail", wobble: 7 },
+    waddle: { pose: "air", wobble: 7 }, float: { pose: "air", wobble: 4 }, bounce: { pose: "air" }, march: { pose: "air", wobble: 5 },
+  };
+  function flightOf(species) {
+    const k = speciesKey(resolve(species));
+    if (k === "frog") return { pose: "air", tilt: 20 };
+    if (k === "bunny") return { pose: "air", wobble: 6 }; // its stretched-out hop
+    return FLIGHT[gaitOf(k)] || FLIGHT.bound;
+  }
 
   // ---------------------------------------------------------------- the pets
   const PETS = {
@@ -331,7 +460,7 @@
         },
         back(g, p, mode, bob) {
           if (mode === "sleep") { poly(g, [[11, 24], [8, 18.5], [17, 23]], "wing"); return; }
-          const flap = p.mode === "walk" ? (p.phase % 2 ? 1.5 : 0) : (p.tail ? 0.8 : 0);
+          const flap = p.mode === "walk" || p.mode === "run" ? (p.phase % 2 ? 1.5 : 0) : (p.tail ? 0.8 : 0);
           const by = mode === "sit" ? 2 : 0;
           poly(g, [[11, 20 + bob + by], [6.5, 11.5 + bob + by - flap], [10.5, 13 + bob + by - flap], [13.5, 11 + bob + by - flap], [16, 19 + bob + by]], "wing");
         },
@@ -719,6 +848,25 @@
       ellipse(g, 16, 14.5, 6, 5.2, "fur");
       return { x: 16, y: 14.5, front: true, top: 9.3 };
     }
+    if (p.mode === "air") return bunny(g, { ...p, mode: "walk", phase: 2 }); // flying: its stretched-out hop
+    if (p.mode === "dangle") { // (unused: back legs dangling long)
+      ellipse(g, 7, 20, 2.5, 2.4, "belly");
+      capsule(g, 11, 23, 9, 30.5, 1.6, "fur2"); capsule(g, 13.5, 24, 14, 31, 1.4, "fur2");
+      ellipse(g, 13, 20, 6.2, 5.6, "fur");
+      capsule(g, 17, 22, 19.5, 27.5, 1, "fur");
+      const H = { x: 20, y: 14 };
+      capsule(g, H.x - 1.5, H.y - 3, H.x - 5.5, H.y - 10.5, 1.4, "fur2"); capsule(g, H.x + 0.5, H.y - 3, H.x - 2.5, H.y - 11, 1.5, "fur");
+      ellipse(g, H.x, H.y, 4.8, 4.3, "fur");
+      H.top = H.y - 4.3; return H;
+    }
+    if (p.mode === "crouch") { // low and tucked, ears flat: about to spring
+      ellipse(g, 7, 25.5, 2.5, 2.4, "belly"); rect(g, 7, 30, 9, 2, "fur2");
+      ellipse(g, 13, 26.5, 7.4, 4.6, "fur"); rect(g, 18, 28, 2, 4, "fur");
+      const H = { x: 20.5, y: 22 };
+      capsule(g, H.x - 1.5, H.y - 2.5, H.x - 8, H.y - 5, 1.4, "fur2"); capsule(g, H.x, H.y - 3, H.x - 6.5, H.y - 6.8, 1.5, "fur");
+      ellipse(g, H.x, H.y, 4.8, 4.3, "fur");
+      H.top = H.y - 4.3; return H;
+    }
     const hop = p.mode === "walk" ? [0, -3, -4, -1][p.phase] : 0;
     let H;
     if (p.mode === "sleep") {
@@ -774,21 +922,25 @@
       capsule(g, 20, 21, 21, 26 + (p.tail ? 1 : 0), 1.1, "scarf");
       return { x: 16, y: 14, front: true, top: 11.2 };
     }
+    const air = p.mode === "air", crouch = p.mode === "crouch";
     const w = p.mode === "walk" ? [0, -1, 0, -1][p.phase] : 0;
     const sleep = p.mode === "sleep";
-    const y = sleep ? 1 : w;
+    const y = sleep ? 1 : air ? -3 : crouch ? 2 : w;
     const H = { x: 18, y: 14 + y + (sleep ? 1 : 0) };
-    // feet
+    // feet (dangling in the air)
     const lift = p.mode === "walk" ? [[1, 0], [0, 0], [0, 1], [0, 0]][p.phase] : [0, 0];
-    rect(g, 13, 31 - lift[0], 4, 1, "beakm"); rect(g, 18, 31 - lift[1], 4, 1, "beakm");
+    if (air) { rect(g, 13, 30, 3, 2, "beakm"); rect(g, 18, 29, 3, 2, "beakm"); }
+    else { rect(g, 13, 31 - lift[0], 4, 1, "beakm"); rect(g, 18, 31 - lift[1], 4, 1, "beakm"); }
+    if (air) capsule(g, 12, 18 + y, 5.5, 13.5 + y, 1.7, "fur2"); // far flipper, flapping out
     // scarf tail (behind)
     capsule(g, 10.5, 20 + y, 9, 25 + y + (p.tail ? 1 : 0), 1.1, "scarf");
-    ellipse(g, 16, 21 + y, 6.6, 9.6, "fur");
-    ellipse(g, 18.6, 23.5 + y, 4, 6.8, "belly");
+    ellipse(g, 16, 21 + y + (crouch ? 1 : 0), crouch ? 7.2 : 6.6, crouch ? 8.4 : 9.6, "fur");
+    ellipse(g, 18.6, 23.5 + y, 4, crouch ? 5.8 : 6.8, "belly");
     ellipse(g, 19.4, 14.5 + y + (sleep ? 1 : 0), 2.6, 2.4, "belly");
     // flipper
     const fl = p.mode === "walk" ? (p.phase % 2 ? 1 : -1) : 0;
-    ellipse(g, 13.5 + fl * 0.4, 22.5 + y, 1.8, 5, "fur2");
+    if (air) capsule(g, 14, 20 + y, 8, 14 + y, 1.7, "fur2"); // near flipper up and out
+    else ellipse(g, 13.5 + fl * 0.4, 22.5 + y, 1.8, 5, "fur2");
     // beak
     poly(g, [[22, 14.2 + y + (sleep ? 2 : 0)], [26.2, 15.6 + y + (sleep ? 2.2 : 0)], [22, 17.2 + y + (sleep ? 2 : 0)]], "beakm");
     // scarf band
@@ -819,6 +971,26 @@
       ellipse(g, 16, 28.4, 5.6, 2.6, "belly");
       rect(g, 11, 29, 2, 3, "fur"); rect(g, 19, 29, 2, 3, "fur");
       return { x: 16, y: 20, front: true, top: 18.6 };
+    }
+    if (p.mode === "air") {
+      // a real frog leap: long and streamlined, nose up a little, both back legs
+      // stretched straight out behind with webbed feet, arms reaching forward to land
+      capsule(g, 13.5, 23, 8.5, 26.3, 1.5, "fur2"); capsule(g, 8.5, 26.3, 4.5, 27.3, 1.1, "fur2");  // far back leg
+      poly(g, [[2, 25.8], [4.8, 27], [2, 29]], "fur2");
+      capsule(g, 13, 21.5, 8, 23.4, 1.7, "fur"); capsule(g, 8, 23.4, 4.2, 23.6, 1.2, "fur");       // near back leg
+      poly(g, [[1.5, 22], [4.2, 23.6], [1.5, 25.6]], "fur");
+      ellipse(g, 15, 21.2, 5.8, 4.2, "fur");                                                         // body: rear
+      ellipse(g, 21, 18.8, 6.4, 4.6, "fur");                                                         // body: front + head, nose up
+      ellipse(g, 21, 21.8, 4.8, 1.8, "belly");
+      ellipse(g, 23, 14.8, 3.1, 2.7, "fur");                                                         // eye bump
+      capsule(g, 22.5, 22, 26.5, 25, 1, "fur2"); capsule(g, 24.5, 21.5, 28.5, 23.5, 1, "fur");      // arms reaching forward
+      return { x: 22.5, y: 15.4, top: 12, spotDy: -2 };
+    }
+    if (p.mode === "crouch") { // squashed down, legs bunched under: about to leap
+      ellipse(g, 11, 28, 4.8, 3, "fur2"); rect(g, 6, 30, 11, 2, "fur2");
+      ellipse(g, 16, 27.4, 9, 4.4, "fur"); ellipse(g, 19, 29.8, 5.6, 1.8, "belly");
+      ellipse(g, 20.5, 23, 3.4, 3, "fur"); rect(g, 21, 29, 3, 3, "fur");
+      return { x: 19.5, y: 23.5, top: 20 };
     }
     const jump = p.mode === "walk" ? [1, -3, -4, -1][p.phase] : 0;
     const sleep = p.mode === "sleep";
@@ -854,23 +1026,24 @@
     px(g, H.x + 5, my - 1, pal.o);
     if (!sleeping) px(g, H.x + 2, H.y + 2.5, pal.blush);
     // spots
-    const b = H.y - 20.5;
+    const b = H.spotDy != null ? H.spotDy : H.y - 20.5;
     px(g, 11, 22 + b, "#4b9a33"); px(g, 14, 21 + b, "#4b9a33"); px(g, 9, 24 + b, "#4b9a33");
   }
 
   // ghost: floats, always faces you a little, wavy tail
   function ghost(g, p) {
     const sleep = p.mode === "sleep";
-    const bob = sleep ? 2 : p.mode === "walk" ? [0, -1, -2, -1][p.phase] : (p.tail ? -1 : 0);
+    const air = p.mode === "air", crouch = p.mode === "crouch";
+    const bob = sleep ? 2 : air ? -2 : crouch ? 2 : p.mode === "walk" ? [0, -1, -2, -1][p.phase] : (p.tail ? -1 : 0);
     const y = bob;
-    ellipse(g, 16, 17 + y, 8, 7.6, "fur");
-    rect(g, 8, 17 + y, 16, 8, "fur");
+    ellipse(g, 16, 17 + y, crouch ? 8.8 : 8, crouch ? 7 : 7.6, "fur");
+    rect(g, 8, 17 + y, 16, crouch ? 7 : air ? 9 : 8, "fur");
     // wavy bottom (wiggles while moving)
     const w = p.mode === "walk" ? p.phase % 2 : p.tail ? 1 : 0;
     for (let i = 0; i < 4; i++) ellipse(g, 9.5 + i * 4.3, 25 + y + ((i + w) % 2 ? 0.8 : 0), 2.2, 1.8, "fur");
-    // little arms
-    ellipse(g, 7.6, 20.5 + y, 1.6, 2.4, "fur2");
-    ellipse(g, 24.4, 20.5 + y, 1.6, 2.4, "fur2");
+    // little arms (thrown up in the air: wheee)
+    if (air) { capsule(g, 8, 18 + y, 4.5, 12 + y, 1.4, "fur2"); capsule(g, 24, 18 + y, 27.5, 12 + y, 1.4, "fur2"); }
+    else { ellipse(g, 7.6, 20.5 + y, 1.6, 2.4, "fur2"); ellipse(g, 24.4, 20.5 + y, 1.6, 2.4, "fur2"); }
     return { x: 16, y: 16 + y, ghost: true, top: 9.4 + y };
   }
   function ghostFace(g, p, H, pal) {
@@ -892,13 +1065,16 @@
       rect(g, 15, 9, 1, 2, "fur"); rect(g, 16, 10, 1, 1, "fur");
       return { x: 16, y: 16, front: true, top: 11 };
     }
+    const air = p.mode === "air", crouch = p.mode === "crouch";
     const wob = p.mode === "walk" ? [0, -1, 0, -1][p.phase] : 0;
     const lift = p.mode === "walk" ? [[1, 0], [0, 0], [0, 1], [0, 0]][p.phase] : [0, 0];
-    const y = sleep ? 2 : wob;
-    if (!sleep) { rect(g, 13, 31 - lift[0], 3, 1, "beakm"); rect(g, 17, 31 - lift[1], 3, 1, "beakm"); rect(g, 14, 29 - lift[0], 1, 2, "beakm"); rect(g, 18, 29 - lift[1], 1, 2, "beakm"); }
+    const y = sleep ? 2 : air ? -3 : crouch ? 1.5 : wob;
+    if (air) { rect(g, 13, 29, 3, 1, "beakm"); rect(g, 17, 28, 3, 1, "beakm"); rect(g, 14, 26, 1, 3, "beakm"); rect(g, 18, 25, 1, 3, "beakm"); } // feet dangling
+    else if (!sleep) { rect(g, 13, 31 - lift[0], 3, 1, "beakm"); rect(g, 17, 31 - lift[1], 3, 1, "beakm"); rect(g, 14, 29 - lift[0], 1, 2, "beakm"); rect(g, 18, 29 - lift[1], 1, 2, "beakm"); }
     poly(g, [[8, 24 + y], [4.5, 20.5 + y], [9, 21 + y]], "fur");
-    ellipse(g, 15, 25 + y, 7.4, 5.2, "fur");
-    ellipse(g, 13.5, 24.5 + y, 3.6, 2.4, "fur2");
+    ellipse(g, 15, 25 + y, 7.4, crouch ? 4.6 : 5.2, "fur");
+    if (air) capsule(g, 15, 23 + y, 9, 16.5 + y, 1.9, "fur2"); // wing flapping up
+    else ellipse(g, 13.5, 24.5 + y, 3.6, 2.4, "fur2");
     const hx = sleep ? 18.5 : 20, hy = sleep ? 21.5 + y : 17 + y;
     ellipse(g, hx, hy, 4.8, 4.6, "fur");
     rect(g, Math.floor(hx - 1), Math.floor(hy - 6), 1, 2, "fur");
@@ -921,15 +1097,18 @@
   // owl: round, faces you, hops on tiny feet
   function owl(g, p) {
     const sleep = p.mode === "sleep";
+    const air = p.mode === "air", crouch = p.mode === "crouch";
     const hop = p.mode === "walk" ? [0, -2, -3, -1][p.phase] : 0;
-    const y = sleep ? 2 : hop;
+    const y = sleep ? 2 : air ? -3 : crouch ? 2 : hop;
     const side = p.mode !== "front";
-    rect(g, 12, 31, 3, 1, "beakm"); rect(g, 17, 31, 3, 1, "beakm");
+    if (air) { rect(g, 13, 28, 2, 2, "beakm"); rect(g, 17, 28, 2, 2, "beakm"); }
+    else { rect(g, 12, 31, 3, 1, "beakm"); rect(g, 17, 31, 3, 1, "beakm"); }
     ellipse(g, 16, 22 + y, 8, 8.6, "fur");
     ellipse(g, 16, 25 + y, 5, 5.4, "belly");
     // wings
     const flap = p.mode === "walk" && p.phase % 2 ? 1 : 0;
-    ellipse(g, 8.4 - flap, 23 + y, 2, 5, "fur2"); ellipse(g, 23.6 + flap, 23 + y, 2, 5, "fur2");
+    if (air) { capsule(g, 9, 21 + y, 2, 15 + y, 2, "fur2"); capsule(g, 23, 21 + y, 30, 15 + y, 2, "fur2"); } // wings spread
+    else { ellipse(g, 8.4 - flap, 23 + y, 2, 5, "fur2"); ellipse(g, 23.6 + flap, 23 + y, 2, 5, "fur2"); }
     // ear tufts
     poly(g, [[9, 15 + y], [8.5, 9.5 + y], [12.5, 13.5 + y]], "fur");
     poly(g, [[23, 15 + y], [23.5, 9.5 + y], [19.5, 13.5 + y]], "fur");
@@ -950,9 +1129,10 @@
   function slime(g, p) {
     const sleep = p.mode === "sleep";
     const sq = p.mode === "walk" ? [[0, 0], [1.6, -1.4], [-1.2, 1.2], [0.6, -0.6]][p.phase] : p.tail && !sleep ? [0.5, -0.4] : [0, 0];
-    const ry = sleep ? 4.4 : 6.6 + sq[1] * -1 - sq[0] * 0.6;
-    const rx = sleep ? 10 : 8.6 + sq[0];
-    const cy = 31.5 - ry;
+    const air = p.mode === "air", crouch = p.mode === "crouch";
+    const ry = sleep ? 4.4 : air ? 8.8 : crouch ? 4.6 : 6.6 + sq[1] * -1 - sq[0] * 0.6;
+    const rx = sleep ? 10 : air ? 6.4 : crouch ? 10.6 : 8.6 + sq[0];
+    const cy = 31.5 - ry - (air ? 1.5 : 0);
     ellipse(g, 16, cy, rx, ry, "fur");
     rect(g, Math.round(16 - rx + 1), 29, Math.round(rx * 2 - 2), 3, "fur");
     ellipse(g, 11.5, cy - ry * 0.35, 1.2, 1.4, { raw: "#e6ffe9" });
@@ -969,17 +1149,19 @@
 
   // robot: boxy little guy with a screen face
   function robot(g, p) {
-    const sleep = p.mode === "sleep";
+    const sleep = p.mode === "sleep", air = p.mode === "air", crouch = p.mode === "crouch";
     const bob = p.mode === "walk" ? [0, -1, 0, -1][p.phase] : 0;
-    const y = sleep ? 3 : bob;
+    const y = sleep ? 3 : air ? -2 : crouch ? 2 : bob;
     const lift = p.mode === "walk" ? [[1, 0], [0, 0], [0, 1], [0, 0]][p.phase] : [0, 0];
-    if (!sleep) { rect(g, 11, 27 + y, 3, 5 - lift[0] - y, "fur2"); rect(g, 18, 27 + y, 3, 5 - lift[1] - y, "fur2"); }
+    if (air) { rect(g, 11, 27 + y, 3, 6, "fur2"); rect(g, 18, 27 + y, 3, 5, "fur2"); } // legs dangling
+    else if (!sleep) { rect(g, 11, 27 + y, 3, 5 - lift[0] - y, "fur2"); rect(g, 18, 27 + y, 3, 5 - lift[1] - y, "fur2"); }
     rect(g, 9, 19 + y, 14, 9 - (sleep ? 1 : 0), "fur");        // body
     rect(g, 8, 8 + y, 16, 10, "fur");                          // head
     rect(g, 7, 11 + y, 1, 4, "fur2"); rect(g, 24, 11 + y, 1, 4, "fur2"); // ear bolts
     rect(g, 15, 5 + y, 2, 3, "fur2");                          // antenna
     const arm = p.mode === "walk" ? (p.phase % 2 ? 1 : -1) : 0;
-    rect(g, 6, 20 + y + arm, 2, 5, "fur2"); rect(g, 24, 20 + y - arm, 2, 5, "fur2");
+    if (air) { rect(g, 4, 9 + y, 2, 9, "fur2"); rect(g, 26, 9 + y, 2, 9, "fur2"); rect(g, 5, 17 + y, 3, 2, "fur2"); rect(g, 24, 17 + y, 3, 2, "fur2"); } // arms up: wheee
+    else { rect(g, 6, 20 + y + arm, 2, 5, "fur2"); rect(g, 24, 20 + y - arm, 2, 5, "fur2"); }
     return { x: 16, y: 13 + y, robot: true, side: p.mode !== "front" && !sleep, top: 8 + y };
   }
   function robotFace(g, p, H, pal) {
@@ -1067,7 +1249,8 @@
     const pal = { ...def.pal, beakm: def.pal.beak, wing: def.pal.wing || def.pal.fur2, horn: def.pal.horn || "#fff", sock: def.pal.sock || def.pal.fur2, ring: def.pal.ring || def.pal.fur2, dark: def.pal.dark || def.pal.fur2 };
     if (def.pal.scarf) pal.scarf = def.pal.scarf;
     const g = new Grid();
-    const p = { ...pose, bob: pose.mode === "walk" && (pose.phase === 1 || pose.phase === 3) ? -1 : 0 };
+    const p = { ...pose, gait: gaitOf(speciesKey(species)), bob: pose.mode === "walk" && (pose.phase === 1 || pose.phase === 3) ? -1 : 0 };
+    if (def.custom) p.mode = { run: "walk", bow: "stand", flail: "air" }[p.mode] || p.mode; // (they draw their own air + crouch)
     let H;
     if (def.custom) H = { bunny, penguin, frog, ghost, duck, owl, slime, robot }[speciesKey(species)](g, p);
     else H = p.mode === "front" ? quadFront(g, p, def.rig) : quad(g, p, def.rig);
@@ -1104,8 +1287,9 @@
       const now = Date.now();
       frame++;
       if (now > nextBlink) { blinkUntil = now + 140; nextBlink = now + 2500 + Math.random() * 4000; }
-      const phase = st.mode === "walk" ? frame % 4 : 1;
-      const tail = st.mode === "walk" ? frame % 2 : Math.floor(now / 700) % 2;
+      const moving = st.mode === "walk" || st.mode === "run" || st.mode === "flail"; // (flail: legs kicking in the air)
+      const phase = moving ? frame % 4 : 1;
+      const tail = moving ? frame % 2 : Math.floor(now / 700) % 2;
       let eyes = st.eyes;
       if (eyes === "open" && now < blinkUntil) eyes = "blink";
       const pose = { mode: st.mode, phase, tail, eyes, hat: st.hat };
@@ -1117,12 +1301,15 @@
       }
     };
     draw();
-    let timer = setInterval(draw, 125);
+    // a gallop needs quicker frames than a walk; standing around only redraws when something changes
+    let timer = null;
+    const loop = () => { draw(); timer = setTimeout(loop, st.mode === "run" ? 70 : st.mode === "walk" ? 125 : 250); };
+    timer = setTimeout(loop, 125);
     return {
       canvas,
       set(next) { Object.assign(st, next); if (next.species) st.species = resolve(next.species); draw(); },
       get state() { return { ...st }; },
-      destroy() { clearInterval(timer); canvas.remove(); },
+      destroy() { clearTimeout(timer); canvas.remove(); },
     };
   }
 
@@ -1139,15 +1326,28 @@
     petal: [".p.", "pPp", ".p."],
     pumpkin: [".g.", "oOo", "ooo"],
     maple: ["..r..", "r.r.r", "rrrrr", ".rrr.", "..R.."],
+    gift: ["y.y.y", ".yyy.", "rrYrr", "rrYrr", "rrYrr"],
+    smoke: [".ss..", "sssss", ".ssss", "..ss."],
+    star: ["..y..", ".yyy.", "yyyyy", ".yyy.", ".y.y."],
+    // menu icons: "k" pixels take the ink colour you pass in
+    gear: ["..k..", ".kkk.", "kk.kk", ".kkk.", "..k.."],
+    clock: [".kkk.", "k.k.k", "k.kkk", "k...k", ".kkk."],
+    paw: ["k.k.k", ".....", ".kkk.", "kkkkk", ".kkk."],
+    x: ["k...k", ".k.k.", "..k..", ".k.k.", "k...k"],
+    stop: ["kkkkk", "kkkkk", "kkkkk", "kkkkk", "kkkkk"],
+    chart: ["....k", "..k.k", "..k.k", "k.k.k", "kkkkk"],
+    folder: ["kk...", "kkkkk", "k...k", "k...k", "kkkkk"],
+    friend: ["kk.kk", "kk.kk", ".....", "kk.kk", "kk.kk"],
   };
-  const ICON_COL = { r: "#ff4d79", w: "#ffffff", y: "#ffd23f", o: "#ff8a2a", O: "#d9661a", t: "#8a5a2a", c: "#bfe6ff", p: "#ffb3d1", P: "#ff7fb0", g: "#4fb862", R: "#b02a33" };
-  function icon(name, scale = 3) {
+  const ICON_COL = { s: "#c9c4d6", Y: "#fff6d8", r: "#ff4d79", w: "#ffffff", y: "#ffd23f", o: "#ff8a2a", O: "#d9661a", t: "#8a5a2a", c: "#bfe6ff", p: "#ffb3d1", P: "#ff7fb0", g: "#4fb862", R: "#b02a33" };
+  function icon(name, scale = 3, ink = "#241c2e") {
     const rows = ICONS[name] || ICONS.spark;
+    const col = (ch) => (ch === "k" ? ink : ICON_COL[ch]);
     const c = document.createElement("canvas");
     const w = Math.max(...rows.map((r) => r.length));
     c.width = w; c.height = rows.length;
     const ctx = c.getContext("2d");
-    rows.forEach((r, y) => [...r].forEach((ch, x) => { if (ICON_COL[ch]) { ctx.fillStyle = ICON_COL[ch]; ctx.fillRect(x, y, 1, 1); } }));
+    rows.forEach((r, y) => [...r].forEach((ch, x) => { if (col(ch)) { ctx.fillStyle = col(ch); ctx.fillRect(x, y, 1, 1); } }));
     c.className = "pixel-icon";
     c.style.width = w * scale + "px";
     c.style.height = rows.length * scale + "px";
@@ -1194,5 +1394,5 @@
 
   window.PETS = PETS;
   window.resolvePet = resolve;
-  window.PixelPet = { create, render, icon, resolve, poofFrames, HATS };
+  window.PixelPet = { create, render, icon, resolve, poofFrames, HATS, gait: (s) => gaitOf(speciesKey(resolve(s))), flight: flightOf };
 })();

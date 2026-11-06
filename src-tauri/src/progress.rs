@@ -41,21 +41,21 @@ pub const ACHIEVEMENTS: &[Ach] = &[
     Ach {
         id: "export_1",
         name: "Shipped it",
-        desc: "Finish your first export",
+        desc: "Finish your first song, video or image",
         icon: "📦",
         xp: 40,
     },
     Ach {
         id: "export_10",
-        name: "Export machine",
-        desc: "Finish 10 exports",
+        name: "On a roll",
+        desc: "Finish 10 songs, videos or images",
         icon: "🚀",
         xp: 120,
     },
     Ach {
         id: "export_50",
         name: "Prolific",
-        desc: "Finish 50 exports",
+        desc: "Finish 50 songs, videos or images",
         icon: "🏭",
         xp: 300,
     },
@@ -238,7 +238,7 @@ pub const PET_UNLOCKS: &[(&str, Need, bool)] = &[
     ("koala", Need::Streak(7), false),
     ("panda", Need::Level(12), false),
     ("sheep", Need::Count("focus", 15, "focus sessions"), false),
-    ("raccoon", Need::Count("exports", 25, "exports"), false),
+    ("raccoon", Need::Count("exports", 25, "things you finished"), false),
     ("pig", Need::Count("pets", 500, "pets"), false),
     ("axolotl", Need::Bond(5), false),
     ("robot", Need::Count("sec_coding", 40 * 3600, "hours of coding / game dev"), false),
@@ -659,10 +659,11 @@ impl ProgressStore {
         let mut out = vec![];
         self.roll_day(&mut out);
         self.bump("sec_total", secs);
-        if matches!(
+        let earns = matches!(
             category,
             "editing" | "music" | "design" | "coding" | "gaming"
-        ) {
+        );
+        if earns {
             self.bump(&format!("sec_{category}"), secs);
         }
         let h = Local::now().hour();
@@ -672,16 +673,20 @@ impl ProgressStore {
         if (4..7).contains(&h) {
             self.bump("early", 1);
         }
-        self.sec_acc += secs;
-        let mut xp = 0;
-        while self.sec_acc >= 60 {
-            self.sec_acc -= 60;
-            xp += 1;
-            if matches!(category, "editing" | "music" | "design" | "coding") {
-                xp += 1; // creative minutes count double
+        // Watching a movie, listening to music or browsing is rest: it counts as
+        // time with the pet, but it doesn't level you up like work does.
+        if earns {
+            self.sec_acc += secs;
+            let mut xp = 0;
+            while self.sec_acc >= 60 {
+                self.sec_acc -= 60;
+                xp += 1;
+                if matches!(category, "editing" | "music" | "design" | "coding") {
+                    xp += 1; // creative minutes count double
+                }
             }
+            self.gain(xp, &mut out);
         }
-        self.gain(xp, &mut out);
         self.check(&mut out);
         self.maybe_save();
         out

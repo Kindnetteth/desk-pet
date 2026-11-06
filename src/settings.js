@@ -192,7 +192,7 @@ function progressSection() {
   return h("section", { class: "sec" }, h("h2", {}, "Your level"),
     h("div", { class: "card" }, h("div", { class: "row stack" }, head)),
     h("h3", {}, `Achievements · ${got}/${prog.achievements.length}`), grid,
-    h("p", { class: "note" }, "You earn XP by working (creative time counts double), finishing exports, focus sessions, streaks, petting and playing chase. Whatever pet is out earns the same XP as bond: each pet has its own bond level. Levels, bonds and achievements unlock new pets, and some take a while."));
+    h("p", { class: "note" }, "You earn XP by working (creative time counts double), finishing songs, videos and images, focus sessions, streaks, petting and playing chase. Whatever pet is out earns the same XP as bond: each pet has its own bond level. Levels, bonds and achievements unlock new pets, and some take a while."));
 }
 
 function wardrobeSection() {
@@ -245,6 +245,7 @@ function behaviorSection() {
     chatRow(),
     row("Friends visit", "Your other pets drop by now and then to hang out: they chat about your day, race, nap or dance together, then head home. Not while you're deep in work. Right-click your pet → Invite to call one over.", select("visitors", [["off", "Never"], ["sometimes", "Sometimes"], ["often", "Often"]])),
     row("Achievement popups", "Level ups, achievements, bonds and new friends unlocking.", select("notices", [["idle", "When I'm not working"], ["always", "Right away"], ["off", "Never (just a sparkle)"]])),
+    row("Focus length", "How long a focus session lasts (right-click your pet → Focus). Your pet sits still, stays quiet and guards you the whole time.", select("focus_minutes", [[15, "15 min"], [25, "25 min"], [45, "45 min"], [60, "1 hour"], [90, "1.5 hours"], [120, "2 hours"]])),
     row("Break reminders", "Nudges you after a long stretch with no break.", select("break_reminder_minutes", [[0, "Off"], [45, "After 45 min"], [60, "After 1 hour"], [90, "After 1.5 hours"], [120, "After 2 hours"]])),
   )];
 }
@@ -393,7 +394,7 @@ function foldersSection() {
   const list = h("div", { class: "list" });
   const render = () => {
     list.innerHTML = "";
-    if (!s.watch_folders.length) list.append(h("div", { class: "empty" }, "None. Add a folder or drive outside your home folder (like a NAS) if you export there."));
+    if (!s.watch_folders.length) list.append(h("div", { class: "empty" }, "None. Add a folder or drive outside your home folder (like a NAS) if you save your work there."));
     for (const f of s.watch_folders) {
       const rm = h("button", { class: "rm", "aria-label": "Remove folder" }, "✕");
       rm.addEventListener("click", () => { set("watch_folders", s.watch_folders.filter((x) => x !== f)); render(); });
@@ -406,9 +407,9 @@ function foldersSection() {
     const p = await invoke("pick_folder").catch(() => null);
     if (p && !s.watch_folders.includes(p)) { set("watch_folders", [...s.watch_folders, p]); render(); }
   });
-  return section("Export celebrations",
-    row("Celebrate finished exports", "Little party when a render, bounce or image you made lands on your computer.", toggle("celebrate_exports")),
-    row("Spot exports everywhere", "Finds finished renders, bounces and images in any of your folders and external drives, wherever you save them. It only celebrates files that match what you were just doing: a video after Premiere, a song after FL Studio, an image after Photoshop. Downloads, caches and previews are ignored.", toggle("watch_everywhere")),
+  return section("Finished work",
+    row("Celebrate finished work", "Your pet cheers when you finish a song, video or image, and knows which is which.", toggle("celebrate_exports")),
+    row("Look everywhere", "Notices finished songs, videos and images in any of your folders and external drives, wherever you save them. It only celebrates files that match what you were just doing: a video after Premiere, a song after FL Studio, an image after Photoshop. Downloads, caches and previews are ignored.", toggle("watch_everywhere")),
     h("div", { class: "row stack" },
       h("div", { class: "txt" }, h("div", { class: "lbl" }, "Extra places"),
         h("div", { class: "desc" }, "Anything new in these always counts, even without a matching app.")),
@@ -541,15 +542,15 @@ function demoInvoke(cmd) {
   if (cmd === "get_settings")
     return Promise.resolve(Object.assign({
       pet_name: "Biscuit", species: "cat", roam: true, roam_level: "curious", size: "m", theme: "system",
-      celebrate_exports: true, break_reminder_minutes: 90, idle_minutes: 5, track_projects: true, chattiness: "normal", visitors: "sometimes", follow_mouse: false, notices: "idle", hat: "", seasonal: true, work_outfits: true,
+      celebrate_exports: true, break_reminder_minutes: 90, idle_minutes: 5, track_projects: true, chattiness: "normal", visitors: "sometimes", follow_mouse: false, notices: "idle", focus_minutes: 25, hat: "", seasonal: true, work_outfits: true,
       watch_everywhere: true, watch_folders: [], ignore_apps: ["1Password", "Keychain"],
       anthropic_api_key: "", ai_model: "claude-haiku-5-5",
     }, window.DEMO_SETTINGS || {}));
   if (cmd === "screen_permission") return Promise.resolve(false);
   if (cmd === "ax_status") return Promise.resolve(false);
   if (cmd === "get_progress") return Promise.resolve({ level: 3, xp: 400, into: 70, need: 240, streak: 4, best_streak: 4,
-    achievements: [["hello","Hello there","Meet your desk pet","👋",1],["pet_10","Good pet","Pet your pet 10 times","💕",1],["export_1","Shipped it","Finish your first export","📦",1],["night_owl","Night owl","Be busy between 1 and 4 am","🦉",0],["streak_3","On a roll","3 days in a row","🔥",1],["focus_1","Deep work","Finish a focus session","⏱️",0],["surfer","Window surfer","Your pet hopped onto a window","🏄",1],["level_5","Level 5","Reach level 5","⭐",0]].map(([id,name,desc,icon,u])=>({id,name,desc,icon,unlocked:!!u})),
-    pets: [["corgi",1,"Reach level 3",3,3],["duck",1,"3-day streak",3,3],["redpanda",0,"Reach level 5",3,5],["hamster",0,"150 pets",42,150],["ghost",0,"Earn “Night owl”",0,1],["bear",0,"5 focus sessions",1,5],["capybara",0,"Reach level 8",3,8],["koala",0,"7-day streak",4,7],["panda",0,"Reach level 12",3,12],["sheep",0,"15 focus sessions",1,15],["raccoon",0,"25 exports",4,25],["pig",0,"500 pets",42,500],["axolotl",0,"Get any pet to bond level 5",3,5],["robot",0,"40 hours of coding / game dev",36000,144000],["owl",0,"100 hours with Desk Pet",90000,360000],["slime",0,"Get 3 different pets to bond level 3",1,3,1],["unicorn",0,"Reach level 20 and bond level 10 with a pet",6,30]].map(([id,u,how,have,need,secret])=>({id,unlocked:!!u,how,have,need,secret:!!secret})),
+    achievements: [["hello","Hello there","Meet your desk pet","👋",1],["pet_10","Good pet","Pet your pet 10 times","💕",1],["export_1","Shipped it","Finish your first song, video or image","📦",1],["night_owl","Night owl","Be busy between 1 and 4 am","🦉",0],["streak_3","On a roll","3 days in a row","🔥",1],["focus_1","Deep work","Finish a focus session","⏱️",0],["surfer","Window surfer","Your pet hopped onto a window","🏄",1],["level_5","Level 5","Reach level 5","⭐",0]].map(([id,name,desc,icon,u])=>({id,name,desc,icon,unlocked:!!u})),
+    pets: [["corgi",1,"Reach level 3",3,3],["duck",1,"3-day streak",3,3],["redpanda",0,"Reach level 5",3,5],["hamster",0,"150 pets",42,150],["ghost",0,"Earn “Night owl”",0,1],["bear",0,"5 focus sessions",1,5],["capybara",0,"Reach level 8",3,8],["koala",0,"7-day streak",4,7],["panda",0,"Reach level 12",3,12],["sheep",0,"15 focus sessions",1,15],["raccoon",0,"25 things you finished",4,25],["pig",0,"500 pets",42,500],["axolotl",0,"Get any pet to bond level 5",3,5],["robot",0,"40 hours of coding / game dev",36000,144000],["owl",0,"100 hours with Desk Pet",90000,360000],["slime",0,"Get 3 different pets to bond level 3",1,3,1],["unicorn",0,"Reach level 20 and bond level 10 with a pet",6,30]].map(([id,u,how,have,need,secret])=>({id,unlocked:!!u,how,have,need,secret:!!secret})),
     bonds: Object.keys(window.PETS).map((id, i) => ({ id, level: id === "cat" ? 3 : 1, into: 30 + i * 3, need: id === "cat" ? 140 : 60, title: id === "cat" ? "Buddy" : "New friend" })) });
   if (cmd === "get_login_item") return Promise.resolve(true);
   return Promise.resolve(null);

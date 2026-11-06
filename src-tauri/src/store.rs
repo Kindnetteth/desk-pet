@@ -66,6 +66,8 @@ pub struct Settings {
     pub follow_mouse: bool,
     /// always | idle | off: achievement / level / friend popups (idle = wait until you're not working)
     pub notices: String,
+    /// How long a focus session (right-click → Focus) lasts, in minutes.
+    pub focus_minutes: u64,
     /// hat id ("" = none)
     pub hat: String,
     /// seasonal looks: holiday hats, falling leaves / snow, themed bubbles
@@ -97,6 +99,7 @@ impl Default for Settings {
             visitors: "sometimes".into(),
             follow_mouse: false,
             notices: "idle".into(),
+            focus_minutes: 25,
             hat: String::new(),
             seasonal: true,
             work_outfits: true,
