@@ -118,6 +118,46 @@ fn active_window() -> Option<WinBounds> {
     })
 }
 
+/// Is the app you're using full-screen on its own Space? `cover`: the pet
+/// already saw its window fill the screen (used when Accessibility is off).
+#[tauri::command]
+fn front_fullscreen(cover: bool) -> bool {
+    let Ok(w) = active_win_pos_rs::get_active_window() else { return false };
+    let name = classify::app_name_from_path(&w.process_path).to_lowercase();
+    if name.contains("desk pet") || name.contains("desk-pet") {
+        return false;
+    }
+    screen::front_fullscreen(w.process_id as i64, cover)
+}
+
+/// Is the pet on the Space you're looking at? (A visitor never shows up anywhere
+/// the pet itself isn't.)
+#[tauri::command]
+fn pet_on_active_space(app: AppHandle) -> Option<bool> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::ffi::c_void;
+        extern "C" {
+            fn sel_registerName(name: *const std::ffi::c_char) -> *mut c_void;
+            fn objc_msgSend();
+        }
+        let w = app.get_webview_window("main")?;
+        let ns = w.ns_window().ok()?;
+        if ns.is_null() {
+            return None;
+        }
+        unsafe {
+            let send: extern "C" fn(*mut c_void, *mut c_void) -> i8 = std::mem::transmute(objc_msgSend as *const ());
+            Some(send(ns, sel_registerName(c"isOnActiveSpace".as_ptr())) != 0)
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        None
+    }
+}
+
 /// All normal windows on this Space, front to back (positions only).
 #[tauri::command]
 async fn window_list() -> Vec<screen::Win> {
@@ -187,10 +227,65 @@ fn set_tray_icon(app: AppHandle, png: Vec<u8>) -> Result<(), String> {
     Ok(())
 }
 
-/// Mouse position (physical pixels), so the pet can notice you coming near.
+/// Mouse position in logical screen points (the same units window positions
+/// use), so the pet can notice you coming near.
 #[tauri::command]
 fn cursor_pos(app: AppHandle) -> Option<(f64, f64)> {
-    app.cursor_position().ok().map(|p| (p.x, p.y))
+    cursor_logical(&app)
+}
+
+/// Mac: ask CoreGraphics directly. It reports points from the top-left of the
+/// main display, exactly like window positions, on every screen. (Converting
+/// the physical position with one display's scale goes wrong with a Retina
+/// laptop next to a regular monitor: the pet would think you're hovering a
+/// bubble you're nowhere near, and it would never close.)
+#[cfg(target_os = "macos")]
+fn cursor_logical(_app: &AppHandle) -> Option<(f64, f64)> {
+    use std::ffi::c_void;
+    #[repr(C)]
+    struct CGPoint {
+        x: f64,
+        y: f64,
+    }
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGEventCreate(source: *const c_void) -> *mut c_void;
+        fn CGEventGetLocation(event: *mut c_void) -> CGPoint;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        fn CFRelease(cf: *const c_void);
+    }
+    unsafe {
+        let e = CGEventCreate(std::ptr::null());
+        if e.is_null() {
+            return None;
+        }
+        let p = CGEventGetLocation(e);
+        CFRelease(e as *const c_void);
+        Some((p.x, p.y))
+    }
+}
+
+/// Elsewhere: physical pixels, scaled by the display the cursor is actually on.
+#[cfg(not(target_os = "macos"))]
+fn cursor_logical(app: &AppHandle) -> Option<(f64, f64)> {
+    let p = app.cursor_position().ok()?;
+    let sf = app
+        .available_monitors()
+        .ok()
+        .and_then(|ms| {
+            ms.into_iter().find(|m| {
+                let (pos, size) = (m.position(), m.size());
+                p.x >= pos.x as f64
+                    && p.y >= pos.y as f64
+                    && p.x < pos.x as f64 + size.width as f64
+                    && p.y < pos.y as f64 + size.height as f64
+            })
+        })
+        .map(|m| m.scale_factor())
+        .unwrap_or(1.0);
+    Some((p.x / sf, p.y / sf))
 }
 
 /// Is a mouse button held down anywhere on screen (not just over the pet)?
@@ -227,12 +322,12 @@ fn mouse_down_impl() -> Option<bool> {
     None
 }
 
-/// Cursor (physical px) and whether a button is held, in one call: the pet's
+/// Cursor (logical points) and whether a button is held, in one call: the pet's
 /// own drag loop asks this ~60 times a second while you're carrying it.
 #[tauri::command]
 fn pointer(app: AppHandle) -> Option<(f64, f64, Option<bool>)> {
-    let p = app.cursor_position().ok()?;
-    Some((p.x, p.y, mouse_down_impl()))
+    let (x, y) = cursor_logical(&app)?;
+    Some((x, y, mouse_down_impl()))
 }
 
 #[tauri::command]
@@ -281,9 +376,8 @@ async fn visitor_open(app: AppHandle, x: f64, y: f64, size: f64) -> Result<(), S
     Ok(())
 }
 
-/// Show a pet window on every Space, including over full-screen apps (Tauri's
-/// "all workspaces" alone doesn't cover full-screen Spaces), and keep it out of
-/// Exposé / ⌘` window cycling. Must run on the main thread.
+/// Show a pet window on every desktop Space (not over full-screen apps), and keep
+/// it out of Exposé / ⌘` window cycling. Must run on the main thread.
 #[cfg(target_os = "macos")]
 fn float_everywhere(w: &tauri::WebviewWindow) {
     use std::ffi::{c_void, CStr};
@@ -291,8 +385,10 @@ fn float_everywhere(w: &tauri::WebviewWindow) {
         fn sel_registerName(name: *const std::ffi::c_char) -> *mut c_void;
         fn objc_msgSend();
     }
-    // NSWindowCollectionBehavior: CanJoinAllSpaces | Stationary | IgnoresCycle | FullScreenAuxiliary
-    const BEHAVIOR: u64 = 1 | 16 | 64 | 256;
+    // NSWindowCollectionBehavior: CanJoinAllSpaces | Stationary | IgnoresCycle | FullScreenNone.
+    // Every normal desktop, but never a full-screen app's Space: the pet (and any
+    // friend visiting) stays home on your desktop while you watch or play full screen.
+    const BEHAVIOR: u64 = 1 | 16 | 64 | 512;
     // NSStatusWindowLevel: above normal and floating windows, like menu-bar extras
     const LEVEL: i64 = 25;
     let Ok(ns) = w.ns_window() else { return };
@@ -310,6 +406,7 @@ fn float_everywhere(w: &tauri::WebviewWindow) {
 
 #[cfg(not(target_os = "macos"))]
 fn float_everywhere(_w: &tauri::WebviewWindow) {}
+
 
 #[tauri::command]
 fn visitor_close(app: AppHandle) {
@@ -683,6 +780,8 @@ fn main() {
             request_screen_permission,
             dock_info,
             active_window,
+            front_fullscreen,
+            pet_on_active_space,
             window_list,
             dock_rect,
             ax_status,
@@ -700,6 +799,37 @@ fn main() {
             // Mac: no Dock icon, just the pet + a menu-bar icon
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            #[cfg(target_os = "macos")]
+            if std::env::var("DESKPET_DEBUG").is_ok() {
+                let h = app.handle().clone();
+                std::thread::spawn(move || loop {
+                    std::thread::sleep(std::time::Duration::from_secs(3));
+                    if std::path::Path::new("/tmp/deskpet-visit").exists() {
+                        let _ = std::fs::remove_file("/tmp/deskpet-visit");
+                        let _ = h.emit("debug-visit", ());
+                    }
+                    let h2 = h.clone();
+                    let _ = h.run_on_main_thread(move || {
+                        for label in ["main", "visitor"] {
+                            if let Some(w) = h2.get_webview_window(label) {
+                                if let Ok(ns) = w.ns_window() {
+                                    use std::ffi::c_void;
+                                    extern "C" {
+                                        fn sel_registerName(name: *const std::ffi::c_char) -> *mut c_void;
+                                        fn objc_msgSend();
+                                    }
+                                    unsafe {
+                                        let g: extern "C" fn(*mut c_void, *mut c_void) -> u64 = std::mem::transmute(objc_msgSend as *const ());
+                                        let b: extern "C" fn(*mut c_void, *mut c_void) -> i8 = std::mem::transmute(objc_msgSend as *const ());
+                                        let l: extern "C" fn(*mut c_void, *mut c_void) -> i64 = std::mem::transmute(objc_msgSend as *const ());
+                                        eprintln!("DBG {label} behavior={} level={} onActive={} visible={}", g(ns, sel_registerName(c"collectionBehavior".as_ptr())), l(ns, sel_registerName(c"level".as_ptr())), b(ns, sel_registerName(c"isOnActiveSpace".as_ptr())), b(ns, sel_registerName(c"isVisible".as_ptr())));
+                                    }
+                                }
+                            }
+                        }
+                    });
+                });
+            }
             if let Some(w) = app.get_webview_window("main") {
                 // The pet never becomes the "key" window, so when it shows up or talks
                 // macOS doesn't treat Desk Pet as the app you're using and swipe you

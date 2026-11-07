@@ -6,7 +6,7 @@ A tiny pet that lives in the corner of your screen and keeps track of what you w
 - **Drag** → pick it up · **fling it** and it flies, bonks off the screen edges and lands · **Move your mouse back and forth over it** → pets · **Right-click** → menu · click anywhere else to close a popup
 - **Knows what you're doing**: bops along when you're making music, focuses while you edit or code, curls up for a movie or show, and naps when you walk away. It can tell movies, shows, anime, YouTube/Twitch, music and reading apart, so it stops assuming everything is work
 - **Understands messy filenames**: `Dune.Part.Two.2024.2160p.WEB-DL.x265-GROUP.mkv` becomes *Dune Part Two*, `Andor.S02E03.1080p` becomes *Andor* episode 3, and `[Group] Frieren - 12` becomes *Frieren* episode 12. Watching time doesn't count as a work stretch, so no break nudges in the middle of a film
-- **Notices when you finish something**, wherever you save it (any home folder or external drive), and knows what it is: a song or beat after FL Studio, a video or short after Premiere, a thumbnail or logo after Photoshop. It notices a second version of the same thing too. Only files that match what you were just doing count, and code projects and build folders are ignored
+- **Notices when you finish something**, wherever you save it (any home folder or external drive), and knows what it is: a song or beat after FL Studio, a video or short after Premiere, a thumbnail or logo after Photoshop. It notices a second version of the same thing too. Only brand-new files that match what you were just doing count: files you copy or move around, sample packs (Splice & co.), code projects and build folders are ignored, and the mp3 + wav of one bounce count once
 - **Says hi** when you open a project for the first time today ("Back to Pong after 6 days! 👀")
 - **Break nudge** after 90 min non-stop
 - **✨ AI recap** (optional): a short, smart summary of your day or week
@@ -35,7 +35,7 @@ If macOS says it can't open the file: right-click it → Open.
 
 ## Settings
 
-Right-click the pet → **Settings** (or menu-bar icon → Settings…). Pick from 8 pixel-art pets (cat, black cat, shiba, fox, dragon, bunny, penguin, frog), rename it, choose how adventurous it is (Chill / Curious / Explorer), size, light/dark mode, export folders, break reminders, open at login, and your optional Claude API key. Changes apply instantly.
+Right-click the pet → **Settings** (or menu-bar icon → Settings…). Pick from 8 pixel-art pets (cat, black cat, shiba, fox, dragon, bunny, penguin, frog), rename it, choose how adventurous it is (Chill / Curious / Explorer), size, which screen it lives on (with more than one display), light/dark mode, export folders, break reminders, open at login, and your optional Claude API key. Changes apply instantly.
 
 ## Roaming
 

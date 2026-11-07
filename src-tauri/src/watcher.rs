@@ -6,9 +6,11 @@
 //!   video  → you used an editing app (Premiere, Resolve, Media Encoder…) recently
 //!   audio  → you used a music app (FL Studio, Ableton, Logic…) recently
 //!   image  → you used a design app (Photoshop, Figma…) recently
-//! Downloads, screenshots, caches, previews and auto-saves are ignored, and so
-//! is anything inside a code project (a git repo) or a build output folder:
-//! that's a build or a sync writing files, not you exporting.
+//! Downloads, screenshots, caches, previews, auto-saves and sample libraries are
+//! ignored, and so is anything inside a code project (a git repo) or a build
+//! output folder: that's a build or a sync writing files, not you exporting.
+//! Files that were only moved, copied or renamed (they were born a while ago)
+//! don't count either, and the mp3 + wav of the same bounce count once.
 //! Uses the OS's native file events (FSEvents on Mac), so it costs ~nothing while idle.
 
 use crate::progress::ProgressStore;
@@ -28,10 +30,20 @@ const SETTLE: Duration = Duration::from_secs(6);
 /// (Video renders can take a while; an image export is basically instant.)
 fn recent_window(kind: &str) -> Duration {
     match kind {
-        "image" => Duration::from_secs(10 * 60),
+        "image" => Duration::from_secs(5 * 60),
+        "audio" => Duration::from_secs(30 * 60),
         _ => Duration::from_secs(45 * 60),
     }
 }
+/// Folders you added yourself (a NAS, a render drive) are trusted a bit more:
+/// a matching app any time in the last few hours is enough.
+const EXPLICIT_WINDOW: Duration = Duration::from_secs(3 * 3600);
+/// The same name again this soon is the same export (mp3 + wav, or a move): skip it.
+const SAME_EXPORT: Duration = Duration::from_secs(3 * 60);
+/// A re-export this soon is a tweak: still celebrated, but no extra XP.
+const REEXPORT: Duration = Duration::from_secs(20 * 60);
+/// Songs are longer than this; shorter audio is a sample, a loop, a sound effect.
+const MIN_SONG_SECS: f64 = 20.0;
 /// More new files than this in one folder within BURST_SPAN = a copy/build, not exports.
 const BURST_FILES: usize = 3;
 const BURST_SPAN: Duration = Duration::from_secs(30);
@@ -83,6 +95,27 @@ fn ignored(p: &Path) -> bool {
         "analysis files",
         "transcoded",
         "/samples/",
+        // sample libraries and plugin content (Splice drops files in one at a time)
+        "splice",
+        "loopcloud",
+        "/sounds/",
+        "sample pack",
+        "/packs/",
+        "one shot",
+        "one-shot",
+        "drum kit",
+        "/kits/",
+        "presets",
+        "/user library/",
+        "factory packs",
+        "native instruments",
+        "impulse response",
+        "/plug-ins/",
+        "/plugins/",
+        "/vst",
+        "/components/",
+        "cleanshot",
+        "shottr",
         "freeze",
         "crossfade",
         "screenshot",
@@ -132,6 +165,59 @@ fn in_repo(p: &Path, cache: &mut HashMap<PathBuf, bool>) -> bool {
     }
     cache.insert(dir, v);
     v
+}
+
+/// Length of a WAV / AIFF file from its header (None when it can't tell).
+fn audio_seconds(p: &Path) -> Option<f64> {
+    use std::io::Read;
+    let ext = p.extension()?.to_string_lossy().to_lowercase();
+    let mut f = std::fs::File::open(p).ok()?;
+    let mut buf = vec![0u8; 64 * 1024];
+    let n = f.read(&mut buf).ok()?;
+    let b = &buf[..n];
+    let total = std::fs::metadata(p).ok()?.len();
+    let le32 = |i: usize| b.get(i..i + 4).map(|x| u32::from_le_bytes([x[0], x[1], x[2], x[3]]));
+    let be32 = |i: usize| b.get(i..i + 4).map(|x| u32::from_be_bytes([x[0], x[1], x[2], x[3]]));
+    if ext == "wav" && b.get(0..4) == Some(b"RIFF") {
+        let mut i = 12;
+        let mut rate: Option<u32> = None;
+        while i + 8 <= b.len() {
+            let id = &b[i..i + 4];
+            let size = le32(i + 4)? as usize;
+            if id == b"fmt " {
+                rate = le32(i + 8 + 8); // average bytes per second
+            } else if id == b"data" {
+                let r = rate? as f64;
+                // a bounce still being written (or one with a 0 / -1 size) → use the file size
+                let data = if size == 0 || size == u32::MAX as usize { total.saturating_sub(i as u64 + 8) } else { size as u64 };
+                return (r > 0.0).then(|| data as f64 / r);
+            }
+            i += 8 + size + (size & 1);
+        }
+        return None;
+    }
+    if (ext == "aif" || ext == "aiff") && b.get(0..4) == Some(b"FORM") {
+        let mut i = 12;
+        while i + 8 <= b.len() {
+            let id = &b[i..i + 4];
+            let size = be32(i + 4)? as usize;
+            if id == b"COMM" {
+                let frames = be32(i + 10)? as f64;
+                // sample rate is an 80-bit float: exponent + 64-bit mantissa
+                let e = u16::from_be_bytes([*b.get(i + 16)?, *b.get(i + 17)?]) as i32;
+                let m = u64::from_be_bytes(b.get(i + 18..i + 26)?.try_into().ok()?) as f64;
+                let rate = m * 2f64.powi(e - 16383 - 63);
+                return (rate > 0.0).then(|| frames / rate);
+            }
+            i += 8 + size + (size & 1);
+        }
+    }
+    None
+}
+
+/// "TRASH V5.wav" and "TRASH V5.mp3" are the same export.
+fn stem_key(p: &Path) -> String {
+    p.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default()
 }
 
 fn human_size(b: u64) -> String {
@@ -261,6 +347,8 @@ pub fn start(
         // folder -> when new files showed up there lately (for spotting bursts)
         let mut arrivals: HashMap<PathBuf, Vec<Instant>> = HashMap::new();
         let mut repo_cache: HashMap<PathBuf, bool> = HashMap::new();
+        // file name (no extension) -> when it was last announced, and how big it was
+        let mut stems: HashMap<String, (Instant, u64)> = HashMap::new();
 
         loop {
             // re-sync watch roots when settings change, and every minute (new drives / folders)
@@ -290,6 +378,9 @@ pub fn start(
 
             if let Ok(Ok(ev)) = rx.recv_timeout(Duration::from_secs(2)) {
                 // metadata-only changes are iCloud/Spotlight/Finder touching a file, not new content
+                // (a rename / move still gets a look: some apps save to a temp file and
+                // rename it into place. Files that are only being moved around are
+                // caught later: they were born long before they showed up here.)
                 let content = match ev.kind {
                     EventKind::Create(_) => true,
                     EventKind::Modify(ModifyKind::Metadata(_)) => false,
@@ -360,16 +451,26 @@ pub fn start(
                     _ => continue,
                 };
                 // an old file that only got touched (synced, moved, re-tagged) isn't a new export
-                let fresh = meta
-                    .modified()
-                    .ok()
-                    .and_then(|t| SystemTime::now().duration_since(t).ok())
-                    .map_or(true, |age| age < Duration::from_secs(3 * 60));
-                if !fresh {
+                let age = |t: std::io::Result<SystemTime>| t.ok().and_then(|t| SystemTime::now().duration_since(t).ok());
+                if age(meta.modified()).map_or(false, |a| a > Duration::from_secs(3 * 60)) {
                     continue;
+                }
+                // Copied, moved or unzipped files keep the date they were first made.
+                // A real export is born right when we first spot it (renders take a while,
+                // so allow for that).
+                let watching_for = now.duration_since(first);
+                let slack = Duration::from_secs(if kind == "video" { 15 * 60 } else { 120 });
+                if let Some(born) = age(meta.created()) {
+                    if born > watching_for + slack {
+                        continue;
+                    }
                 }
                 let size = meta.len();
                 if size < min_size(kind) {
+                    continue;
+                }
+                // a few seconds of audio is a sample or a sound, not a song
+                if kind == "audio" && audio_seconds(&p).map_or(false, |secs| secs < MIN_SONG_SECS) {
                     continue;
                 }
                 if let Some(t) = announced.get(&p) {
@@ -377,6 +478,16 @@ pub fn start(
                         continue;
                     }
                 }
+                let stem = stem_key(&p);
+                let last_same = stems.get(&stem).copied();
+                if let Some((t, sz)) = last_same {
+                    let since = now.duration_since(t);
+                    // the mp3 next to the wav, or the very same file moved / copied somewhere
+                    if since < SAME_EXPORT || (since < REEXPORT && sz == size) {
+                        continue;
+                    }
+                }
+                let reexport = last_same.map_or(false, |(t, _)| now.duration_since(t) < REEXPORT);
 
                 // Does it match what you were just doing?
                 let cats: &[&str] = match kind {
@@ -384,19 +495,18 @@ pub fn start(
                     "audio" => &["music", "editing"],
                     _ => &["design", "editing"],
                 };
+                let window = if in_explicit { EXPLICIT_WINDOW } else { recent_window(kind) };
                 let source = recent.lock().ok().and_then(|m| {
                     cats.iter()
                         .filter_map(|c| m.get(*c).cloned())
-                        .filter(|(t, _)| t.elapsed() < recent_window(kind))
+                        .filter(|(t, _)| t.elapsed() < window)
                         .max_by_key(|(t, _)| *t)
                         .map(|(_, app)| app)
                 });
-                let app_name = match (source, in_explicit) {
-                    (Some(a), _) => a,
-                    (None, true) => String::new(),
-                    (None, false) => continue, // probably a download or a game writing files
-                };
+                // no matching app lately: probably a download, a sync or a game writing files
+                let Some(app_name) = source else { continue };
                 announced.insert(p.clone(), now);
+                stems.insert(stem, (now, size));
 
                 let name = p
                     .file_name()
@@ -412,20 +522,19 @@ pub fn start(
                     "audio" => "a song",
                     _ => "an image",
                 };
-                let label = if app_name.is_empty() {
-                    format!("Finished {what}")
-                } else {
-                    format!("Finished {what} in {app_name}")
-                };
+                let label = format!("Finished {what} in {app_name}");
                 let detail = format!("{name} ({})", human_size(size));
                 if let Ok(mut s) = store.lock() {
                     s.add_event(&label, &detail);
                 }
-                let notices = progress
-                    .lock()
-                    .map(|mut p| p.event("export"))
-                    .unwrap_or_default();
-                crate::emit_notices(&app, notices);
+                // re-exporting the same thing after a tweak doesn't farm XP
+                if !reexport {
+                    let notices = progress
+                        .lock()
+                        .map(|mut p| p.event("export"))
+                        .unwrap_or_default();
+                    crate::emit_notices(&app, notices);
+                }
 
                 // Don't spam when lots of files land at once
                 if now.duration_since(last_emit) < Duration::from_secs(15) {
@@ -450,6 +559,7 @@ pub fn start(
                         "path": p.to_string_lossy(),
                         "seconds": took,
                         "extra": extra,
+                        "again": reexport,
                     }),
                 );
             }
@@ -457,6 +567,51 @@ pub fn start(
             if announced.len() > 500 {
                 announced.retain(|_, t| now.duration_since(*t) < Duration::from_secs(600));
             }
+            if stems.len() > 500 {
+                stems.retain(|_, (t, _)| now.duration_since(*t) < REEXPORT);
+            }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn wav(path: &Path, secs: u32) {
+        let rate = 44_100u32 * 2 * 2; // 16-bit stereo
+        let data = rate * secs;
+        let mut b = Vec::new();
+        b.extend_from_slice(b"RIFF");
+        b.extend_from_slice(&(36 + data).to_le_bytes());
+        b.extend_from_slice(b"WAVEfmt ");
+        b.extend_from_slice(&16u32.to_le_bytes());
+        b.extend_from_slice(&1u16.to_le_bytes());
+        b.extend_from_slice(&2u16.to_le_bytes());
+        b.extend_from_slice(&44_100u32.to_le_bytes());
+        b.extend_from_slice(&rate.to_le_bytes());
+        b.extend_from_slice(&4u16.to_le_bytes());
+        b.extend_from_slice(&16u16.to_le_bytes());
+        b.extend_from_slice(b"data");
+        b.extend_from_slice(&data.to_le_bytes());
+        b.resize(b.len() + data as usize, 0);
+        std::fs::write(path, b).unwrap();
+    }
+    #[test]
+    fn wav_length_tells_songs_from_samples() {
+        let dir = std::env::temp_dir().join(format!("deskpet-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b) = (dir.join("snare.wav"), dir.join("song.wav"));
+        wav(&a, 2);
+        wav(&b, 30);
+        assert!((audio_seconds(&a).unwrap() - 2.0).abs() < 0.01);
+        assert!((audio_seconds(&b).unwrap() - 30.0).abs() < 0.01);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn sample_libraries_are_ignored() {
+        assert!(ignored(Path::new("/Users/me/Splice/sounds/packs/kick.wav")));
+        assert!(ignored(Path::new("/Users/me/Music/Drum Kit Vol 2/snare.wav")));
+        assert!(!ignored(Path::new("/Users/me/Music/Exports/TRASH V5.wav")));
+        assert_eq!(stem_key(Path::new("/x/TRASH V5.mp3")), stem_key(Path::new("/y/trash v5.wav")));
+    }
 }

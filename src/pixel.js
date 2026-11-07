@@ -1239,6 +1239,31 @@
     rows.forEach((r, j) => [...r].forEach((ch, i) => { if (HAT_COLORS[ch]) out.set(x0 + i, y0 + j, HAT_COLORS[ch]); }));
   }
 
+  // Just the hat on its own (for the wardrobe), centred on a small square canvas
+  // with the same dark outline it has when worn. "" draws an empty dashed square.
+  function hatIcon(hatId, size) {
+    const hat = HATS[hatId];
+    if (!size) size = hat ? Math.max(11, Math.max(...hat.front.map((r) => r.length)) + 2, hat.front.length + 2) : 11;
+    const c = document.createElement("canvas");
+    c.width = c.height = size;
+    const ctx = c.getContext("2d");
+    if (!hat) {
+      ctx.fillStyle = "#8a8296";
+      for (let i = 2; i < size - 2; i += 2) { ctx.fillRect(i, 2, 1, 1); ctx.fillRect(i, size - 3, 1, 1); ctx.fillRect(2, i, 1, 1); ctx.fillRect(size - 3, i, 1, 1); }
+      return c;
+    }
+    const rows = hat.front, w = Math.max(...rows.map((r) => r.length)), h = rows.length;
+    const x0 = Math.floor((size - w) / 2), y0 = Math.floor((size - h) / 2);
+    const on = (i, j) => { const r = rows[j]; return !!(r && HAT_COLORS[r[i]]); };
+    ctx.fillStyle = "#2b2135";
+    for (let j = -1; j <= h; j++) for (let i = -1; i <= w; i++) {
+      if (on(i, j)) continue;
+      if (on(i + 1, j) || on(i - 1, j) || on(i, j + 1) || on(i, j - 1)) ctx.fillRect(x0 + i, y0 + j, 1, 1);
+    }
+    rows.forEach((r, j) => [...r].forEach((ch, i) => { if (HAT_COLORS[ch]) { ctx.fillStyle = HAT_COLORS[ch]; ctx.fillRect(x0 + i, y0 + j, 1, 1); } }));
+    return c;
+  }
+
   // ---------------------------------------------------------------- render + cache
   const cache = new Map();
   function render(species, pose) {
@@ -1320,6 +1345,7 @@
     note: ["..ww", "..w.w", "..w..", "www..", "www.."],
     bang: ["w", "w", "w", ".", "w"],
     spark: ["..y..", "..y..", "yyyyy", "..y..", "..y.."],
+    dust: [".ss.", "sYYs", ".ss."],
     leaf: ["..oo", ".ooO", "oOo.", "t..."],
     leaf2: ["..rr", ".rrR", "rRr.", "t..."],
     snow: [".c.c.", "c.w.c", ".www.", "c.w.c", ".c.c."],
@@ -1394,5 +1420,5 @@
 
   window.PETS = PETS;
   window.resolvePet = resolve;
-  window.PixelPet = { create, render, icon, resolve, poofFrames, HATS, gait: (s) => gaitOf(speciesKey(resolve(s))), flight: flightOf };
+  window.PixelPet = { create, render, icon, hatIcon, resolve, poofFrames, HATS, gait: (s) => gaitOf(speciesKey(resolve(s))), flight: flightOf };
 })();

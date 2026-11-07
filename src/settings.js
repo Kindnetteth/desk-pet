@@ -174,37 +174,180 @@ function petPicker() {
   return sec;
 }
 
+// What each achievement is about, and exactly how to get it.
+const ACH_GROUPS = [
+  ["start", "Getting started"], ["make", "Making things"], ["hours", "Hours put in"],
+  ["habits", "Habits & streaks"], ["pet", "You & your pet"], ["friends", "Friends & collecting"], ["levels", "Levels"],
+];
+const ACH_INFO = {
+  hello: ["start", "Open Desk Pet. Done!"],
+  pet_10: ["pet", "Wiggle your mouse back and forth over your pet."],
+  pet_100: ["pet", "Wiggle your mouse back and forth over your pet."],
+  export_1: ["make", "Export a song, video or image. Your pet notices by itself."],
+  export_10: ["make", "Export a song, video or image. Your pet notices by itself."],
+  export_50: ["make", "Export a song, video or image. Your pet notices by itself."],
+  edit_10h: ["hours", "Time in Premiere, Resolve, After Effects, CapCut…"],
+  music_10h: ["hours", "Time in FL Studio, Ableton, Logic, GarageBand…"],
+  code_10h: ["hours", "Time in code editors, Godot, Unity, Xcode, terminals…"],
+  design_5h: ["hours", "Time in Photoshop, Figma, Blender, Procreate…"],
+  night_owl: ["habits", "Be working between 1 and 4 am."],
+  early_bird: ["habits", "Be working before 7 am."],
+  streak_3: ["habits", "Use your computer on days in a row."],
+  streak_7: ["habits", "Use your computer on days in a row."],
+  streak_30: ["habits", "Use your computer on days in a row."],
+  focus_1: ["habits", "Right-click your pet → Focus, and let the timer run out."],
+  focus_10: ["habits", "Right-click your pet → Focus, and let the timer run out."],
+  ai_1: ["pet", "Click your pet → AI recap (add a Claude key in General first)."],
+  surfer: ["pet", "Adventure level Curious or Explorer, or drop your pet on top of a window."],
+  climber: ["pet", "Adventure level Explorer, or let go of your pet at the edge of the screen."],
+  play_10: ["pet", "Right-click your pet → Play chase."],
+  visit_1: ["friends", "Right-click your pet → Invite a friend."],
+  visit_25: ["friends", "Right-click your pet → Invite a friend, or wait for drop-ins."],
+  bond_5: ["friends", "Bond grows while a pet is out with you. Keep one out a while."],
+  collector_5: ["friends", "Unlock 5 extra pets (see Up next)."],
+  level_5: ["levels", "Earn XP: see “How to earn XP” below."],
+  level_10: ["levels", "Earn XP: see “How to earn XP” below."],
+};
+const HOUR_GOALS = new Set(["edit_10h", "music_10h", "code_10h", "design_5h"]);
+const LEVEL_TITLES = [[20, "Legend"], [12, "Master"], [8, "Pro"], [5, "Maker"], [3, "Apprentice"], [1, "Sprout"]];
+const levelTitle = (l) => LEVEL_TITLES.find(([n]) => l >= n)[1];
+let achFilter = "all";
+
+// "3.5 / 10 h", "6 / 10"
+function meterText(id, have, need, unit = "") {
+  if (HOUR_GOALS.has(id) || unit === "h") {
+    const hh = (x) => { const v = x / 3600; return v >= 10 || v === Math.floor(v) ? String(Math.floor(v)) : v.toFixed(1); };
+    return `${hh(have)} / ${hh(need)} h`;
+  }
+  return `${have.toLocaleString()} / ${need.toLocaleString()}`;
+}
+function meter(have, need, cls = "") {
+  const pct = need ? Math.max(0, Math.min(100, (have / need) * 100)) : 0;
+  return h("div", { class: "meter " + cls }, h("span", { style: `width:${pct}%` }));
+}
+function petThumb(id, locked) {
+  const c = window.PixelPet.render(window.PixelPet.resolve(id), { mode: "front", phase: 1, tail: 0, eyes: "happy" });
+  return h("img", { class: "pthumb" + (locked ? " locked" : ""), alt: "", src: c.toDataURL() });
+}
+const petName = (id) => (PETS[id] && PETS[id].name) || id;
+
 function progressSection() {
   if (!prog) return null;
+  const achs = prog.achievements || [];
+  const got = achs.filter((a) => a.unlocked).length;
+  const cnt = prog.counters || {};
+  const worked = ["sec_editing", "sec_music", "sec_design", "sec_coding"].reduce((t, k) => t + (cnt[k] || 0), 0);
+  const extra = prog.pets || [];
+  const starters = Object.keys(PETS).filter((id) => !extra.some((p) => p.id === id)).length;
+  const petsHave = starters + extra.filter((p) => p.unlocked).length, petsAll = starters + extra.length;
   const pct = Math.round((prog.into / prog.need) * 100);
-  const got = prog.achievements.filter((a) => a.unlocked).length;
-  const head = h("div", { class: "lvcard" },
-    h("div", { class: "lvbadge" }, h("small", {}, "LV"), String(prog.level)),
+
+  // ---- the hero: level, title, XP bar, the next reward
+  const nextReward = extra.filter((p) => !p.unlocked && /^Reach level \d+$/.test(p.how)).sort((a, b) => a.need - b.need)[0];
+  const hero = h("div", { class: "pg-hero" },
+    h("div", { class: "lvbadge big" }, h("small", {}, "LEVEL"), String(prog.level)),
     h("div", { class: "lvtxt" },
-      h("div", { class: "lbl" }, `${prog.into} / ${prog.need} XP to level ${prog.level + 1}`),
-      h("div", { class: "xpbar" }, h("span", { style: `width:${pct}%` })),
-      h("div", { class: "desc" }, `🔥 ${prog.streak || 0}-day streak · best ${prog.best_streak || 0} · ${got}/${prog.achievements.length} achievements`)));
-  const grid = h("div", { class: "achs" });
-  for (const a of prog.achievements) {
-    grid.append(h("div", { class: "ach" + (a.unlocked ? " got" : ""), title: a.desc },
-      h("div", { class: "ai" }, a.unlocked ? a.icon : "🔒"), h("div", { class: "an" }, a.name), h("div", { class: "ad" }, a.desc)));
-  }
-  return h("section", { class: "sec" }, h("h2", {}, "Your level"),
-    h("div", { class: "card" }, h("div", { class: "row stack" }, head)),
-    h("h3", {}, `Achievements · ${got}/${prog.achievements.length}`), grid,
-    h("p", { class: "note" }, "You earn XP by working (creative time counts double), finishing songs, videos and images, focus sessions, streaks, petting and playing chase. Whatever pet is out earns the same XP as bond: each pet has its own bond level. Levels, bonds and achievements unlock new pets, and some take a while."));
+      h("div", { class: "pg-title" }, levelTitle(prog.level)),
+      h("div", { class: "pg-xpline" }, h("b", {}, `${prog.into.toLocaleString()} / ${prog.need.toLocaleString()} XP`), h("span", {}, `${(prog.need - prog.into).toLocaleString()} to level ${prog.level + 1}`)),
+      meter(prog.into, prog.need, "xp"),
+      nextReward ? h("div", { class: "pg-next" }, petThumb(nextReward.id, true), h("span", {}, `Level ${nextReward.need} unlocks `, h("b", {}, petName(nextReward.id)))) : null));
+  void pct;
+
+  // ---- stat tiles
+  const tile = (icon, big, small) => h("div", { class: "pg-stat" }, h("div", { class: "pi" }, icon), h("div", { class: "pv" }, big), h("div", { class: "pl" }, small));
+  const stats = h("div", { class: "pg-stats" },
+    tile("🔥", `${prog.streak || 0}`, `day streak · best ${prog.best_streak || 0}`),
+    tile("🏆", `${got}/${achs.length}`, "achievements"),
+    tile("🐾", `${petsHave}/${petsAll}`, "pets unlocked"),
+    tile("📦", `${(cnt.exports || 0).toLocaleString()}`, "things finished"),
+    tile("⏱", `${Math.floor(worked / 3600)}h`, "of real work"));
+
+  // ---- up next: whatever you're closest to (achievements + pets)
+  const goals = [
+    ...achs.filter((a) => !a.unlocked && a.need > 0 && !/^level_/.test(a.id)).map((a) => ({
+      kind: "ach", id: a.id, icon: a.icon, name: a.name, tip: (ACH_INFO[a.id] || [])[1] || a.desc, have: a.have || 0, need: a.need || 1,
+      reward: `+${a.xp} XP`,
+    })),
+    ...extra.filter((p) => !p.unlocked && !p.secret).map((p) => ({
+      kind: "pet", id: p.id, name: `Unlock ${petName(p.id)}`, tip: p.how, have: p.have || 0, need: p.need || 1,
+      reward: "New pet", unit: /hours/.test(p.how) ? "h" : "",
+    })),
+  ].map((g) => ({ ...g, ratio: g.have / g.need }))
+    .sort((a, b) => b.ratio - a.ratio || a.need - b.need)
+    .slice(0, 3);
+  const upNext = h("div", { class: "pg-next-list" }, goals.length ? goals.map((g) =>
+    h("div", { class: "pg-goal" },
+      h("div", { class: "gi" }, g.kind === "pet" ? petThumb(g.id, true) : h("span", {}, g.icon)),
+      h("div", { class: "gt" },
+        h("div", { class: "gn" }, g.name, h("span", { class: "chip" + (g.kind === "pet" ? " pink" : "") }, g.reward)),
+        h("div", { class: "gd" }, g.tip),
+        h("div", { class: "grow" }, meter(g.have, g.need, g.kind === "pet" ? "pink" : ""), h("span", { class: "gm" }, meterText(g.id, g.have, g.need, g.unit))))))
+    : h("div", { class: "empty" }, "You've done it all. Legend. 👑"));
+
+  // ---- how XP works
+  const xp = (what, amount, note) => h("div", { class: "xprow" }, h("span", { class: "xw" }, what, note ? h("small", {}, note) : null), h("span", { class: "xa" }, amount));
+  const xpGuide = h("div", { class: "card xpguide" },
+    xp("Creating (editing, music, design, code)", "2 XP / min", "counts double"),
+    xp("Gaming", "1 XP / min"),
+    xp("Finishing a song, video or image", "+40 XP"),
+    xp("Finishing a focus session", "+30 XP"),
+    xp("Your first hello each day", "+20 XP", "keeps your streak going"),
+    xp("A friend visiting", "+8 XP"),
+    xp("Playing chase · AI recap", "+3 · +5 XP"),
+    xp("Petting your pet", "+2 XP", "first 20 a day"),
+    xp("Every achievement", "bonus XP", "shown on each one"),
+    h("div", { class: "xpfoot" }, "Watching, browsing and music in the background count as time together, but don't level you up. Whatever pet is out earns the same XP as bond."));
+
+  // ---- achievements, grouped, with a filter
+  const grid = h("div", {});
+  const counts = { all: achs.length, todo: achs.length - got, done: got };
+  const filter = h("div", { class: "seg pg-filter" }, [["all", "All"], ["todo", "To do"], ["done", "Earned"]].map(([v, l]) => {
+    const b = h("button", { class: achFilter === v ? "on" : "" }, `${l} · ${counts[v]}`);
+    b.addEventListener("click", () => { achFilter = v; [...filter.children].forEach((c) => c.classList.toggle("on", c === b)); drawGrid(); });
+    return b;
+  }));
+  const drawGrid = () => {
+    grid.replaceChildren();
+    for (const [gid, gname] of ACH_GROUPS) {
+      const list = achs.filter((a) => ((ACH_INFO[a.id] || ["start"])[0] === gid) && (achFilter === "all" || (achFilter === "done") === a.unlocked));
+      if (!list.length) continue;
+      const done = list.filter((a) => a.unlocked).length;
+      grid.append(h("div", { class: "pg-group" }, h("span", {}, gname), h("span", { class: "gc" }, `${done}/${list.length}`)));
+      grid.append(h("div", { class: "achs" }, list.map((a) => {
+        const tip = (ACH_INFO[a.id] || [])[1] || "";
+        const need = a.need || 1, have = a.unlocked ? need : a.have || 0;
+        return h("div", { class: "ach" + (a.unlocked ? " got" : "") + (!a.unlocked && have > 0 ? " started" : ""), title: tip },
+          a.unlocked ? h("div", { class: "badge-done" }, "✓") : null,
+          h("div", { class: "ai" }, a.icon),
+          h("div", { class: "an" }, a.name),
+          h("div", { class: "ad" }, a.desc),
+          a.unlocked ? h("div", { class: "ar" }, `+${a.xp || 0} XP earned`)
+            : h("div", { class: "aprog" }, need > 1 ? meter(have, need) : null, h("div", { class: "ah" }, need > 1 ? meterText(a.id, have, need) : tip)));
+      })));
+    }
+    if (!grid.children.length) grid.append(h("div", { class: "empty" }, achFilter === "done" ? "Nothing yet. Your first one is close!" : "All done! 🎉"));
+  };
+  drawGrid();
+
+  return h("section", { class: "sec" }, h("h2", {}, "Your progress"),
+    h("div", { class: "card" }, h("div", { class: "row stack" }, hero)),
+    stats,
+    h("h3", {}, "Up next"), upNext,
+    h("div", { class: "pg-achhead" }, h("h3", {}, `Achievements · ${got}/${achs.length}`), filter), grid,
+    h("h3", {}, "How to earn XP"), xpGuide);
 }
 
 function wardrobeSection() {
   const C = window.Cosmetics;
-  const pet = window.PixelPet.resolve(s.species);
   const grid = h("div", { class: "hats" });
   const cards = [];
   for (const item of C.WARDROBE) {
     const have = C.owned(item, prog);
-    const img = h("img", { class: "hatpv", alt: "", src: window.PixelPet.render(pet, { mode: "front", phase: 1, tail: 0, eyes: "happy", hat: item.id }).toDataURL() });
+    // just the hat itself (the pet up top shows it on)
+    const ic = window.PixelPet.hatIcon(item.id), k = Math.max(1, Math.floor(60 / ic.width)); // whole pixels stay crisp
+    const img = h("img", { class: "hatpv", alt: "", src: ic.toDataURL(), style: `width:${ic.width * k}px;height:${ic.height * k}px;margin:${(64 - ic.height * k) / 2}px 0` });
     const card = h("button", { class: "hatcard" + ((s.hat || "") === item.id ? " on" : "") + (have ? "" : " locked"), title: have ? item.name : C.howToGet(item, prog) },
-      img, h("div", { class: "an" }, item.name), have ? null : h("div", { class: "ad" }, "🔒 " + C.howToGet(item, prog)));
+      h("div", { class: "hatwrap" }, img), h("div", { class: "an" }, item.name), have ? null : h("div", { class: "ad" }, "🔒 " + C.howToGet(item, prog)));
     if (!have) card.disabled = true;
     card.addEventListener("click", () => {
       set("hat", item.id);
@@ -240,6 +383,7 @@ function behaviorSection() {
     levelRow,
     row("Come to my mouse", "Plays chase when you wiggle your mouse right next to it, and runs over to say hi when you're back. Never while you're working. Off: it stays out of your way (right-click → Play chase any time).", toggle("follow_mouse")),
     row("Size", null, seg("size", [["s", "Small"], ["m", "Medium"], ["l", "Large"]])),
+    displayRow(),
     dockRow(),
   ), section("Talking & friends",
     chatRow(),
@@ -263,6 +407,42 @@ function chatRow() {
 }
 
 // Exact Dock edges need macOS's Accessibility permission (read-only use: the Dock's position and size)
+// Which screen the pet lives on (only shows up with more than one display).
+// Same naming as pet.js: two identical monitors are "#1" / "#2", left to right.
+function monKey(m, all) {
+  const same = all.filter((o) => o.name === m.name).sort((a, b) => a.position.x - b.position.x || a.position.y - b.position.y);
+  return same.length > 1 ? `${m.name} #${same.indexOf(m) + 1}` : m.name || "Display";
+}
+function displayRow() {
+  if (DEMO) return null;
+  const sel = h("select", {});
+  const r = row("Show on", "Which screen your pet and its friends live on. “Wherever I put it” follows the pet: drag it to another screen and it stays there.", sel);
+  r.style.display = "none";
+  const fill = async () => {
+    let all = [], primary = null;
+    try { all = (await T.window.availableMonitors()) || []; primary = await T.window.primaryMonitor(); } catch {}
+    const cur = s.display || "";
+    const keys = all.map((m) => monKey(m, all));
+    // only worth asking with 2+ screens (or if the one picked earlier is unplugged right now)
+    r.style.display = all.length > 1 || cur ? "" : "none";
+    sel.replaceChildren(
+      h("option", { value: "", selected: !cur }, "Wherever I put it"),
+      ...all.map((m, i) => {
+        const sf = m.scaleFactor || 1;
+        const main = primary && m.name === primary.name && m.position.x === primary.position.x && m.position.y === primary.position.y;
+        const label = `${keys[i]}${main ? " (main)" : ""} · ${Math.round(m.size.width / sf)}×${Math.round(m.size.height / sf)}`;
+        return h("option", { value: keys[i], selected: cur === keys[i] }, label);
+      }),
+      cur && !keys.includes(cur) ? h("option", { value: cur, selected: true }, `${cur} (not connected)`) : null,
+    );
+  };
+  sel.addEventListener("change", () => set("display", sel.value));
+  fill();
+  // plug a screen in or out while Settings is open: keep the list right
+  const timer = setInterval(() => { if (!r.isConnected) return clearInterval(timer); if (document.activeElement !== sel) fill(); }, 5000);
+  return r;
+}
+
 function dockRow() {
   if (!IS_MAC && !DEMO) return null;
   const pill = h("span", { class: "pill" }, "Checking…");
@@ -409,10 +589,10 @@ function foldersSection() {
   });
   return section("Finished work",
     row("Celebrate finished work", "Your pet cheers when you finish a song, video or image, and knows which is which.", toggle("celebrate_exports")),
-    row("Look everywhere", "Notices finished songs, videos and images in any of your folders and external drives, wherever you save them. It only celebrates files that match what you were just doing: a video after Premiere, a song after FL Studio, an image after Photoshop. Downloads, caches and previews are ignored.", toggle("watch_everywhere")),
+    row("Look everywhere", "Notices finished songs, videos and images in any of your folders and external drives, wherever you save them. It only celebrates new files that match what you were just doing: a video after Premiere, a song after FL Studio or Ableton, an image after Photoshop. Files you copy or move around, downloads, samples, caches and previews are ignored, and the mp3 + wav of one bounce count once.", toggle("watch_everywhere")),
     h("div", { class: "row stack" },
       h("div", { class: "txt" }, h("div", { class: "lbl" }, "Extra places"),
-        h("div", { class: "desc" }, "Anything new in these always counts, even without a matching app.")),
+        h("div", { class: "desc" }, "For places “Look everywhere” skips, like a NAS or a render drive. Files here count if you used a matching app in the last few hours. Copied or moved files, samples and sound packs never count.")),
       list,
       h("div", {}, add)));
 }
@@ -542,14 +722,15 @@ function demoInvoke(cmd) {
   if (cmd === "get_settings")
     return Promise.resolve(Object.assign({
       pet_name: "Biscuit", species: "cat", roam: true, roam_level: "curious", size: "m", theme: "system",
-      celebrate_exports: true, break_reminder_minutes: 90, idle_minutes: 5, track_projects: true, chattiness: "normal", visitors: "sometimes", follow_mouse: false, notices: "idle", focus_minutes: 25, hat: "", seasonal: true, work_outfits: true,
+      celebrate_exports: true, break_reminder_minutes: 90, idle_minutes: 5, track_projects: true, chattiness: "normal", visitors: "sometimes", follow_mouse: false, notices: "idle", focus_minutes: 25, hat: "", seasonal: true, work_outfits: true, display: "",
       watch_everywhere: true, watch_folders: [], ignore_apps: ["1Password", "Keychain"],
       anthropic_api_key: "", ai_model: "claude-haiku-5-5",
     }, window.DEMO_SETTINGS || {}));
   if (cmd === "screen_permission") return Promise.resolve(false);
   if (cmd === "ax_status") return Promise.resolve(false);
   if (cmd === "get_progress") return Promise.resolve({ level: 3, xp: 400, into: 70, need: 240, streak: 4, best_streak: 4,
-    achievements: [["hello","Hello there","Meet your desk pet","👋",1],["pet_10","Good pet","Pet your pet 10 times","💕",1],["export_1","Shipped it","Finish your first song, video or image","📦",1],["night_owl","Night owl","Be busy between 1 and 4 am","🦉",0],["streak_3","On a roll","3 days in a row","🔥",1],["focus_1","Deep work","Finish a focus session","⏱️",0],["surfer","Window surfer","Your pet hopped onto a window","🏄",1],["level_5","Level 5","Reach level 5","⭐",0]].map(([id,name,desc,icon,u])=>({id,name,desc,icon,unlocked:!!u})),
+    achievements: [["hello","Hello there","Meet your desk pet","👋",1],["pet_10","Good pet","Pet your pet 10 times","💕",1],["export_1","Shipped it","Finish your first song, video or image","📦",1],["night_owl","Night owl","Be busy between 1 and 4 am","🦉",0],["streak_3","On a roll","3 days in a row","🔥",1],["focus_1","Deep work","Finish a focus session","⏱️",0],["surfer","Window surfer","Your pet hopped onto a window","🏄",1],["level_5","Level 5","Reach level 5","⭐",0]].map(([id,name,desc,icon,u])=>({id,name,desc,icon,unlocked:!!u,xp:30,have:u?10:({night_owl:0,focus_1:0,level_5:3})[id]??0,need:({pet_10:10,level_5:5})[id]||1})).concat([{id:"pet_100",name:"Best friends",desc:"Pet your pet 100 times",icon:"💞",unlocked:false,xp:120,have:42,need:100},{id:"music_10h",name:"Beat maker",desc:"Make music for 10 hours",icon:"🎧",unlocked:false,xp:150,have:29000,need:36000},{id:"export_10",name:"Ten and counting",desc:"Finish 10 songs, videos or images",icon:"🚀",unlocked:false,xp:120,have:4,need:10}]),
+    counters: { exports: 4, sec_music: 29000, sec_coding: 9000 },
     pets: [["corgi",1,"Reach level 3",3,3],["duck",1,"3-day streak",3,3],["redpanda",0,"Reach level 5",3,5],["hamster",0,"150 pets",42,150],["ghost",0,"Earn “Night owl”",0,1],["bear",0,"5 focus sessions",1,5],["capybara",0,"Reach level 8",3,8],["koala",0,"7-day streak",4,7],["panda",0,"Reach level 12",3,12],["sheep",0,"15 focus sessions",1,15],["raccoon",0,"25 things you finished",4,25],["pig",0,"500 pets",42,500],["axolotl",0,"Get any pet to bond level 5",3,5],["robot",0,"40 hours of coding / game dev",36000,144000],["owl",0,"100 hours with Desk Pet",90000,360000],["slime",0,"Get 3 different pets to bond level 3",1,3,1],["unicorn",0,"Reach level 20 and bond level 10 with a pet",6,30]].map(([id,u,how,have,need,secret])=>({id,unlocked:!!u,how,have,need,secret:!!secret})),
     bonds: Object.keys(window.PETS).map((id, i) => ({ id, level: id === "cat" ? 3 : 1, into: 30 + i * 3, need: id === "cat" ? 140 : 60, title: id === "cat" ? "Buddy" : "New friend" })) });
   if (cmd === "get_login_item") return Promise.resolve(true);

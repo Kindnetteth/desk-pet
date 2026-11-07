@@ -469,10 +469,48 @@ mod mac {
             out
         }
     }
+
+    /// Is the app in front showing a full-screen window (its own Space)?
+    /// Asks Accessibility when allowed; otherwise guesses: a window covering the
+    /// whole screen while the menu bar is hidden.
+    pub fn front_fullscreen(pid: i64, cover: bool) -> bool {
+        if ax_trusted() {
+            unsafe {
+                let app = AXUIElementCreateApplication(pid as i32);
+                if !app.is_null() {
+                    AXUIElementSetMessagingTimeout(app, 0.25);
+                    let k_win = cfstr("AXFocusedWindow");
+                    let k_fs = cfstr("AXFullScreen");
+                    let mut w: Ref = null();
+                    let mut ans: Option<bool> = None;
+                    if AXUIElementCopyAttributeValue(app, k_win, &mut w) == 0 && !w.is_null() {
+                        let mut v: Ref = null();
+                        if AXUIElementCopyAttributeValue(w, k_fs, &mut v) == 0 && !v.is_null() {
+                            ans = Some(v == kCFBooleanTrue);
+                            CFRelease(v);
+                        }
+                        CFRelease(w);
+                    }
+                    CFRelease(k_win);
+                    CFRelease(k_fs);
+                    CFRelease(app);
+                    if let Some(a) = ans {
+                        return a;
+                    }
+                }
+            }
+        }
+        // the menu bar window is on screen on every normal desktop; full-screen Spaces hide it
+        cover && !raw_list().iter().any(|w| w.owner == "Window Server" && w.layer == 24 && w.r.o.y <= 1.0)
+    }
 }
 
 #[cfg(target_os = "macos")]
-pub use mac::{ax_request, ax_trusted, dock_rect, keeps_display_awake, windows};
+pub use mac::{ax_request, ax_trusted, dock_rect, front_fullscreen, keeps_display_awake, windows};
+#[cfg(not(target_os = "macos"))]
+pub fn front_fullscreen(_pid: i64, _cover: bool) -> bool {
+    false
+}
 
 #[cfg(not(target_os = "macos"))]
 pub fn windows() -> Vec<Win> {

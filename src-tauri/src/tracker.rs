@@ -13,6 +13,9 @@ use tauri::{AppHandle, Emitter};
 const TICK: u64 = 5;
 /// Claude / ChatGPT count as coding while you've been in an editor or terminal this recently.
 const DEV_WINDOW: Duration = Duration::from_secs(20 * 60);
+/// A plugin window or dialog keeps counting toward the project you had open
+/// in that app this recently.
+const STICKY: Duration = Duration::from_secs(30 * 60);
 
 /// When each creative category (editing / music / design) was last in front, and by which app.
 pub type Recent = Arc<Mutex<HashMap<&'static str, (Instant, String)>>>;
@@ -52,6 +55,10 @@ pub fn start(
         let mut nudged = false;
         let mut away_since: Option<Instant> = None;
         let mut last_dev: Option<Instant> = None;
+        // app -> the last real project open in it (for plugin windows and dialogs)
+        let mut sticky: HashMap<String, (String, Instant)> = HashMap::new();
+        // the code project you were last in (any editor / engine), for AI helpers
+        let mut code_project: Option<(String, Instant)> = None;
 
         loop {
             std::thread::sleep(Duration::from_secs(TICK));
@@ -69,7 +76,8 @@ pub fn start(
             if let Some(win) = front.as_ref() {
                 let raw = classify::app_name_from_path(&win.process_path);
                 let lower = raw.to_lowercase();
-                let skip = lower.contains("desk pet")
+                let skip = classify::is_system_noise(&raw)
+                    || lower.contains("desk pet")
                     || lower.contains("desk-pet")
                     || lower.contains("deskpet")
                     || cfg
@@ -104,11 +112,35 @@ pub fn start(
                     let call = classify::in_call(&raw, &win.title);
                     let scene = classify::scene(category, media.as_ref(), call);
                     let titles_ok = cfg.track_projects;
-                    let project = if titles_ok {
+                    let mut project = if titles_ok {
                         classify::project(&raw, &win.title)
                     } else {
                         String::new()
                     };
+                    // Asking Claude / OpenCode about the game you're building is still that game.
+                    if titles_ok && category == "coding" {
+                        if !project.is_empty() && !classify::is_terminal(&raw) {
+                            code_project = Some((project.clone(), Instant::now()));
+                        } else if project.is_empty() && classify::is_code_helper(&raw) {
+                            if let Some((p, t)) = &code_project {
+                                if t.elapsed() < DEV_WINDOW {
+                                    project = p.clone();
+                                }
+                            }
+                        }
+                    }
+                    // A plugin window, an export dialog, the Save box: still the same project.
+                    if titles_ok && matches!(category, "coding" | "editing" | "design" | "music") {
+                        if !project.is_empty() {
+                            sticky.insert(app_name.clone(), (project.clone(), Instant::now()));
+                        } else if win.title.trim().is_empty() || classify::side_window(&raw, &win.title) {
+                            if let Some((p, t)) = sticky.get(&app_name) {
+                                if t.elapsed() < STICKY {
+                                    project = p.clone();
+                                }
+                            }
+                        }
+                    }
                     // live context for the pet to notice (never stored): the file
                     // you're in, unsaved changes, a call, what's playing
                     let file = if titles_ok

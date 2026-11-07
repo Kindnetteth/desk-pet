@@ -47,7 +47,7 @@ pub const ACHIEVEMENTS: &[Ach] = &[
     },
     Ach {
         id: "export_10",
-        name: "On a roll",
+        name: "Ten and counting",
         desc: "Finish 10 songs, videos or images",
         icon: "🚀",
         xp: 120,
@@ -301,6 +301,11 @@ pub struct AchView {
     pub desc: String,
     pub icon: String,
     pub unlocked: bool,
+    /// XP you get for it
+    pub xp: u64,
+    /// how far along you are (seconds for the hour goals)
+    pub have: u64,
+    pub need: u64,
 }
 
 #[derive(Serialize)]
@@ -472,6 +477,42 @@ impl ProgressStore {
             "level_10" => self.level() >= 10,
             _ => false,
         }
+    }
+
+    /// (have, need) toward an achievement, for its progress bar.
+    fn ach_meter(&self, id: &str) -> (u64, u64) {
+        let c = |k: &str| self.c(k);
+        let (have, need) = match id {
+            "hello" => (1, 1),
+            "pet_10" => (c("pets"), 10),
+            "pet_100" => (c("pets"), 100),
+            "export_1" => (c("exports"), 1),
+            "export_10" => (c("exports"), 10),
+            "export_50" => (c("exports"), 50),
+            "edit_10h" => (c("sec_editing"), 36_000),
+            "music_10h" => (c("sec_music"), 36_000),
+            "code_10h" => (c("sec_coding"), 36_000),
+            "design_5h" => (c("sec_design"), 18_000),
+            "night_owl" => (c("night").min(1), 1),
+            "early_bird" => (c("early").min(1), 1),
+            "streak_3" => (self.p.best_streak as u64, 3),
+            "streak_7" => (self.p.best_streak as u64, 7),
+            "streak_30" => (self.p.best_streak as u64, 30),
+            "focus_1" => (c("focus"), 1),
+            "focus_10" => (c("focus"), 10),
+            "ai_1" => (c("ai"), 1),
+            "surfer" => (c("ride"), 1),
+            "climber" => (c("climb"), 1),
+            "play_10" => (c("play"), 10),
+            "visit_1" => (c("visits"), 1),
+            "visit_25" => (c("visits"), 25),
+            "bond_5" => (self.best_bond() as u64, 5),
+            "collector_5" => (self.unlocked_pets().len() as u64, 5),
+            "level_5" => (self.level() as u64, 5),
+            "level_10" => (self.level() as u64, 10),
+            _ => (0, 1),
+        };
+        (have.min(need), need)
     }
 
     pub fn bond_level(&self, pet: &str) -> u32 {
@@ -745,12 +786,19 @@ impl ProgressStore {
             best_streak: self.p.best_streak,
             achievements: ACHIEVEMENTS
                 .iter()
-                .map(|a| AchView {
-                    id: a.id.into(),
-                    name: a.name.into(),
-                    desc: a.desc.into(),
-                    icon: a.icon.into(),
-                    unlocked: self.p.unlocked.iter().any(|u| u == a.id),
+                .map(|a| {
+                    let unlocked = self.p.unlocked.iter().any(|u| u == a.id);
+                    let (have, need) = self.ach_meter(a.id);
+                    AchView {
+                        id: a.id.into(),
+                        name: a.name.into(),
+                        desc: a.desc.into(),
+                        icon: a.icon.into(),
+                        unlocked,
+                        xp: a.xp,
+                        have: if unlocked { need } else { have },
+                        need,
+                    }
                 })
                 .collect(),
             pets: PET_UNLOCKS

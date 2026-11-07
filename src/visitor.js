@@ -11,6 +11,7 @@ const DPI = T.dpi || T.window;
 const emit = (evt, extra = {}) => T.event.emit("visitor-evt", { evt, ...extra }).catch(() => {});
 
 const $ = (s) => document.querySelector(s);
+const stage = $("#stage");
 const wrap = $("#pet-wrap"), flipEl = $("#pet-flip"), petHost = $("#pet-host");
 const bubble = $("#bubble"), bubbleBody = $("#bubble-body"), sparkles = $("#sparkles");
 const BUBBLE_W = 272;
@@ -43,20 +44,33 @@ async function setWin(wx, wy, ww, wh) {
   try { await Promise.all(jobs); } catch {}
 }
 
+// The window never leaves the host's screen: right next door could be another
+// monitor (or a full-screen app on it). Walking in or out past the edge, the
+// window waits at the edge and the pet slides into / out of view inside it.
+const boxX = (px, w = S) => clamp(px, area.x0, Math.max(area.x0, area.x1 - w));
+async function walkFrame(dy) {
+  const px = x - S / 2, wx = boxX(px);
+  // move the window first, then the sprite inside it, so they never disagree for a frame
+  await setWin(wx, feet - S - dy, S, S);
+  wrap.style.left = px - wx + "px";
+}
+const frames = (n) => new Promise((r) => { const f = () => (--n <= 0 ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); });
+
 // same layout rules as the main pet: the window is just the pet, plus the bubble while talking
 async function layout() {
   if (held) return; // you're carrying me: the carry loop owns the window
   const px = x - S / 2, py = feet - S;
-  let wx = px, wy = py, ww = S, wh = S, bh = 0, ov = 0, bw = BUBBLE_W, bx = 0;
+  let wx = boxX(px), wy = py, ww = S, wh = S, bh = 0, ov = 0, bw = BUBBLE_W, bx = 0;
   if (bubbleOpen) {
     bw = bubble.offsetWidth || BUBBLE_W;
     bh = bubble.offsetHeight + 20;
     ov = S * 0.12;
     // lean away from the host, but keep the tail over this pet; the window wraps pet + bubble
     const shift = Math.sign(bubbleShift) * Math.min(Math.abs(bubbleShift), bw / 2 - 26);
-    bx = clamp(px + S / 2 - bw / 2 + shift, area.x0 + 4, area.x1 - bw - 4);
+    bx = clamp(px + S / 2 - bw / 2 + shift, area.x0 + 12, area.x1 - bw - 12); // room for the pixel border + shadow
     wx = Math.min(px, bx) - 10;
     ww = Math.max(px + S, bx + bw) + 10 - wx;
+    wx = boxX(wx, ww);
     wh = S + bh - ov;
     wy = py - bh + ov;
   }
@@ -112,7 +126,7 @@ function walk(to, speed, id) {
     }
     const m = gaitMotion(now, speed > 150);
     petHost.style.rotate = m.rot ? m.rot + "deg" : "";
-    if (!bubbleOpen) setWin(x - S / 2, feet - S - m.dy, S, S);
+    if (!bubbleOpen) walkFrame(m.dy);
     else layout();
     walkTimer = setTimeout(tick, m.dy ? 35 : 50);
   };
@@ -211,8 +225,16 @@ T.event.listen("visitor-cmd", async (e) => {
       sprite.set({ species, mode: "stand", eyes: "open", hat: state.hat });
       setFacing(c.facing || 1);
       if (c.poof) $("#pet-host").style.visibility = "hidden";
+      // invisible until the first real frame is on screen: otherwise macOS can show
+      // a stale frame (the friend fully inside its window) for a blink before it
+      // hops to just off the edge and walks in
+      stage.style.transition = "none";
+      stage.style.opacity = "0";
       await layout();
+      await frames(2);
       try { await win.show(); } catch {}
+      await frames(2);
+      stage.style.opacity = "1";
       if (c.poof) await poof(true);
       emit("shown");
       break;
@@ -268,13 +290,11 @@ async function carry(grab) {
   wrap.classList.add("held");
   emit("grabbed");
   const samples = [];
-  let sf = 1;
-  try { sf = await win.scaleFactor(); } catch {}
   for (;;) {
     let p = null;
     try { p = await T.core.invoke("pointer"); } catch {}
     if (!p || p[2] !== true) break; // let go (or can't tell)
-    const wx = p[0] / sf - grab.x, wy = p[1] / sf - grab.y;
+    const wx = p[0] - grab.x, wy = p[1] - grab.y; // (logical points already)
     samples.push({ x: wx, y: wy, t: performance.now() });
     if (samples.length > 40) samples.shift();
     await setWin(wx, wy, S, S);
@@ -326,21 +346,62 @@ async function fly(px, py, vx, vy) {
     petHost.style.rotate = Math.round(rot) + "deg";
     if (wy >= floor && vy > 0) {
       wy = floor;
-      if (vy > 950 && bounces < 2) { vy = -vy * 0.32; vx *= 0.7; bounces++; continue; }
+      if (vy > 950 && bounces < 2) { land(vy * 0.7, Math.sign(vx)); vy = -vy * 0.32; vx *= 0.7; bounces++; continue; }
       break;
     }
     await setWin(wx, wy, S, S);
   }
   petHost.style.rotate = "";
-  // skid to a stop
-  while (Math.abs(vx) > 25) {
-    await sleep(20);
-    vx *= 0.89;
-    wx = clamp(wx + vx * 0.02, area.x0, area.x1 - S);
-    await setWin(wx, floor, S, S);
+  // touch down: feet on the ground, squash, dust (same as the main pet)
+  await setWin(wx, floor, S, S);
+  pose({ mode: "crouch" });
+  const slide = Math.abs(vx) > 140;
+  land(vy, slide ? Math.sign(vx) : 0);
+  if (!slide) await sleep(160);
+  else {
+    // a braced skid, leaning back, dust trailing
+    setFacing(Math.sign(vx));
+    let t1 = performance.now(), t0 = t1, lastDust = 0;
+    while (Math.abs(vx) > 25) {
+      await sleep(20);
+      const now = performance.now(), dt = Math.min(0.04, (now - t1) / 1000);
+      t1 = now;
+      vx *= Math.max(0, 1 - 5.5 * dt);
+      if (now - t0 > 140 && state.mode === "crouch") pose({ mode: "stand" });
+      petHost.style.rotate = -Math.round(clamp(Math.abs(vx) / 60, 3, 13)) + "deg";
+      if (now - lastDust > 70 && Math.abs(vx) > 90) { lastDust = now; dust(1, Math.sign(vx)); }
+      const nx = clamp(wx + vx * dt, area.x0, area.x1 - S);
+      if (nx === wx) break;
+      wx = nx;
+      await setWin(wx, floor, S, S);
+    }
+    petHost.style.rotate = "4deg";
+    await sleep(90);
   }
+  petHost.style.rotate = "";
+  pose({ mode: "stand", eyes: "open" });
   x = wx + S / 2;
-  wrap.classList.remove("squish"); void wrap.offsetWidth; wrap.classList.add("squish");
+}
+function dust(n = 3, dir = 0) {
+  const scale = Math.max(2, Math.round(S / 48));
+  for (let i = 0; i < n; i++) setTimeout(() => {
+    const side = dir || (i % 2 ? 1 : -1);
+    const el = window.PixelPet.icon("dust", scale);
+    el.classList.add("dust");
+    el.style.left = S / 2 - side * S * (0.08 + Math.random() * 0.14) + "px";
+    el.style.top = S * 0.93 + "px";
+    el.style.setProperty("--dx", -side * (10 + Math.random() * 16) * (S / 128) + "px");
+    el.style.setProperty("--dy", -(3 + Math.random() * 9) * (S / 128) + "px");
+    sparkles.appendChild(el);
+    setTimeout(() => el.remove(), 560);
+  }, i * 30);
+}
+function land(vy, dir = 0) {
+  const k = clamp((vy - 250) / 1300, 0.15, 1);
+  wrap.style.setProperty("--land", k.toFixed(2));
+  wrap.classList.remove("land", "squish"); void wrap.offsetWidth; wrap.classList.add("land");
+  setTimeout(() => wrap.classList.remove("land"), 380);
+  if (vy > 420) dust(Math.round(2 + k * 4), dir);
 }
 
 emit("ready");

@@ -101,6 +101,12 @@ pub fn is_ai_assistant(app: &str) -> bool {
     mentions(&l, "claude") || mentions(&l, "chatgpt")
 }
 
+/// AI coding helpers whose window title never names the project.
+pub fn is_code_helper(app: &str) -> bool {
+    let l = app.to_lowercase();
+    is_ai_assistant(app) || mentions(&l, "opencode") || mentions(&l, "codex")
+}
+
 pub fn category(app: &str) -> &'static str {
     let l = app.to_lowercase();
     let has = |words: &[&str]| words.iter().any(|w| mentions(&l, w));
@@ -136,6 +142,17 @@ pub fn category(app: &str) -> &'static str {
         "audition",
         "cubase",
         "maschine",
+        "minimeters",
+        "mbox",
+        "melodyne",
+        "izotope",
+        "splice",
+        "loopcloud",
+        "renoise",
+        "bandlab",
+        "nuendo",
+        "ardour",
+        "vcv rack",
     ]) {
         "music"
     } else if has(&[
@@ -180,6 +197,22 @@ pub fn category(app: &str) -> &'static str {
         "gamemaker",
         "visual studio",
         "devenv",
+        "opencode",
+        "codex",
+        "github desktop",
+        "sourcetree",
+        "gitkraken",
+        "windsurf",
+        "nova",
+        "bbedit",
+        "rider",
+        "clion",
+        "goland",
+        "neovide",
+        "macvim",
+        "emacs",
+        "postman",
+        "tableplus",
     ]) {
         "coding"
     } else if has(&[
@@ -193,7 +226,7 @@ pub fn category(app: &str) -> &'static str {
         "epic games",
     ]) {
         "gaming"
-    } else if has(&["spotify", "music", "tidal", "soundcloud", "podcasts", "audible", "deezer", "qobuz"]) {
+    } else if has(&["spotify", "music", "evermusic", "vox", "tidal", "soundcloud", "podcasts", "audible", "deezer", "qobuz"]) {
         // listening, not making
         "listening"
     } else if has(&[
@@ -235,6 +268,101 @@ pub fn category(app: &str) -> &'static str {
     } else {
         "other"
     }
+}
+
+/// macOS helpers that pop up for a second (the lock screen, password prompts,
+/// permission dialogs, notification alerts): never what you're "doing".
+pub fn is_system_noise(app: &str) -> bool {
+    const NOISE: &[&str] = &[
+        "loginwindow",
+        "securityagent",
+        "usernotificationcenter",
+        "universalaccessauthwarn",
+        "coreservicesuiagent",
+        "screensaverengine",
+        "systemuiserver",
+        "controlcenter",
+        "notificationcenter",
+        "dock",
+        "windowmanager",
+        "screencaptureui",
+        "coreautha",
+        "talagent",
+        "spotlight",
+        "authenticationservicesagent",
+        "installer",
+        "softwareupdatenotificationmanager",
+    ];
+    let l = app.trim().to_lowercase().replace(' ', "");
+    NOISE.contains(&l.as_str())
+}
+
+/// Dialogs, plugin windows and pop-ups ("Export Audio...", "Save", "Pro-Q 4/Vocals",
+/// "Please Confirm..."): a window your project opened, not a project of its own.
+/// The tracker keeps counting that time toward the project you were in.
+pub fn side_window(app: &str, title: &str) -> bool {
+    side_window_in(app, title, true)
+}
+
+/// `whole_title`: a live window title (vs. a project name saved earlier, which
+/// no longer has the " - Ableton Live 12" part on the end).
+fn side_window_in(app: &str, title: &str, whole_title: bool) -> bool {
+    let t = title.trim().trim_start_matches('*').trim();
+    if t.is_empty() {
+        return false;
+    }
+    let l = t.to_lowercase();
+    let la = app.to_lowercase();
+    if l.ends_with("...") || l.ends_with('…') || l.ends_with('?') {
+        return true;
+    }
+    let has_sep = t.contains(" - ") || t.contains(" — ") || t.contains(" – ");
+    if !has_sep {
+        const EXACT: &[&str] = &[
+            "save", "save as", "open", "export", "import", "settings", "preferences", "options", "menu", "about",
+            "print", "confirm", "warning", "error", "alert", "info", "information", "untitled", "new", "loading",
+            "browser", "mixer", "plug-ins", "plugins", "plugin", "piano roll", "channel rack", "playlist",
+            "export audio/video", "render", "render queue", "project settings", "editor settings", "find",
+            "replace", "dialog", "audio settings", "midi settings", "output", "debugger", "inspector", "console",
+            "library", "untitled project", "untitled set", "new project", "welcome", "start", "home", "progress",
+        ];
+        if EXACT.contains(&l.as_str()) {
+            return true;
+        }
+        const PREFIX: &[&str] = &[
+            "export ", "render ", "preferences", "settings", "save ", "import ", "bounce ", "please ", "warning",
+            "error", "confirm", "loading", "untitled", "new ", "open ", "choose ", "select ",
+        ];
+        if PREFIX.iter().any(|p| l.starts_with(p)) {
+            return true;
+        }
+    }
+    if category(app) == "music" {
+        // a plugin on a track: "Pro-Q 4/15-Cymatics", "ValhallaVintageVerb/Vox Sides"
+        if !has_sep && t.contains('/') {
+            return true;
+        }
+        // Ableton's main window always says "Ableton Live"; anything else is a plugin
+        // window, a meter, a dialog...
+        if whole_title && la.contains("ableton") && !l.contains("ableton") {
+            return true;
+        }
+        // FL Studio's main window has "FL Studio" (or the .flp) in it
+        if whole_title && (la.contains("fl studio") || la.contains("fl64")) && !l.contains("fl studio") && !l.contains(".flp") {
+            return true;
+        }
+    }
+    false
+}
+
+/// A project name as it should show in a recap. Old data might still hold a
+/// dialog or plugin window ("Export Audio..."), or Godot's running game
+/// ("Breakout (DEBUG)"): fix those up (or drop them) on the way out.
+pub fn tidy_project(app: &str, name: &str) -> String {
+    if name.is_empty() || side_window_in(app, name, false) {
+        return String::new();
+    }
+    clean(name)
 }
 
 const PROJECT_EXTS: &[&str] = &[
@@ -282,6 +410,9 @@ pub fn project(app: &str, title: &str) -> String {
         || cat == "reading"
         || cat == "other"
     {
+        return String::new();
+    }
+    if side_window(app, title) {
         return String::new();
     }
     let lower_app = app.to_lowercase();
@@ -420,6 +551,8 @@ fn clean(s: &str) -> String {
         Some(i) if i > 0 && s.ends_with(']') => s[..i].trim(), // Ableton "MySet [MySet Project]"
         _ => s,
     };
+    // Godot's running game window: "Breakout (DEBUG)" is still Breakout
+    let s = s.strip_suffix("(DEBUG)").map(|x| x.trim()).unwrap_or(s);
     let mut out: String = s.chars().take(48).collect();
     if out.eq_ignore_ascii_case("untitled") {
         out.clear();
@@ -1495,5 +1628,35 @@ mod tests {
         assert_eq!(scene("coding", None, true), "meeting");
         assert!(is_leisure("watching"));
         assert!(!is_leisure("work"));
+    }
+
+    #[test]
+    fn plugin_windows_and_dialogs_are_not_projects() {
+        let live = "Ableton Live 12 Suite";
+        assert_eq!(project(live, "TRASH [TRASH Project] - Ableton Live 12 Suite"), "TRASH");
+        for t in ["Pro-Q 4/15-Cymatics", "ValhallaVintageVerb/10-Audio", "Export Audio/Video", "Export Audio...", "Save", "Settings", "menu", "MiniMeters", "Ozone 12/Main"] {
+            assert_eq!(project(live, t), "", "{t}");
+            assert!(side_window(live, t), "{t}");
+        }
+        assert_eq!(project("Godot", "Please Confirm..."), "");
+        assert_eq!(project("Godot", "Breakout (DEBUG)"), "Breakout");
+        assert_eq!(project("Godot", "Open World - Godot Engine"), "Open World");
+        assert_eq!(tidy_project(live, "Pro-Q 4/Vox Sides"), "");
+        assert_eq!(tidy_project(live, "Export Audio..."), "");
+        assert_eq!(tidy_project("Godot", "Breakout (DEBUG)"), "Breakout");
+        assert_eq!(tidy_project(live, "rando ah song v2"), "rando ah song v2");
+    }
+    #[test]
+    fn more_apps_sorted() {
+        assert_eq!(category("OpenCode"), "coding");
+        assert_eq!(category("GitHub Desktop"), "coding");
+        assert_eq!(category("MiniMeters"), "music");
+        assert_eq!(category("MBOX Control"), "music");
+        assert_eq!(category("Evermusic"), "listening");
+        assert_eq!(category("Microsoft Flight Simulator"), "other");
+        assert!(is_system_noise("loginwindow"));
+        assert!(is_system_noise("SecurityAgent"));
+        assert!(is_system_noise("UserNotificationCenter"));
+        assert!(!is_system_noise("Finder"));
     }
 }

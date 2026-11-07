@@ -45,7 +45,8 @@ pub struct Settings {
     pub celebrate_exports: bool,
     /// Look for finished exports in all your folders + external drives.
     pub watch_everywhere: bool,
-    /// Extra folders to watch (e.g. a NAS); these always count, no app match needed.
+    /// Extra folders to watch (e.g. a NAS). Files here count if you used a matching
+    /// app in the last few hours (not just the last few minutes).
     pub watch_folders: Vec<String>,
     /// Optional. A Claude API key unlocks "AI recap".
     pub anthropic_api_key: String,
@@ -74,6 +75,8 @@ pub struct Settings {
     pub seasonal: bool,
     /// dress for the job: headphones in music apps, beret while editing...
     pub work_outfits: bool,
+    /// Which screen the pet lives on: "" = wherever you put it, otherwise a display's name.
+    pub display: String,
 }
 
 impl Default for Settings {
@@ -103,6 +106,7 @@ impl Default for Settings {
             hat: String::new(),
             seasonal: true,
             work_outfits: true,
+            display: String::new(),
         }
     }
 }
@@ -345,12 +349,18 @@ impl Store {
                 active_days += 1;
             }
             for u in &day.usage {
+                // the lock screen, password prompts, notification pop-ups (older days)
+                if crate::classify::is_system_noise(&u.app) {
+                    continue;
+                }
                 total += u.seconds;
                 bump(&mut by_app, &u.app, &u.category, u.seconds);
                 bump(&mut by_category, &u.category, &u.category, u.seconds);
-                if !u.project.is_empty() && !crate::classify::is_terminal(&u.app) {
-                    bump(&mut by_project, &u.project, &u.category, u.seconds);
-                    if let Some(p) = by_project.iter_mut().find(|p| p.name == u.project) {
+                // older days may still hold dialogs / plugin windows as "projects"
+                let project = crate::classify::tidy_project(&u.app, &u.project);
+                if !project.is_empty() && !crate::classify::is_terminal(&u.app) {
+                    bump(&mut by_project, &project, &u.category, u.seconds);
+                    if let Some(p) = by_project.iter_mut().find(|p| p.name == project) {
                         if p.app.is_empty() {
                             p.app = u.app.clone();
                         }
