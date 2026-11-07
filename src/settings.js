@@ -385,6 +385,10 @@ function behaviorSection() {
     row("Size", null, seg("size", [["s", "Small"], ["m", "Medium"], ["l", "Large"]])),
     displayRow(),
     dockRow(),
+  ), section("Staying out of the way",
+    row("Hide when recording or sharing", "Your pet (and any friend visiting) ducks out of sight while you record or share your screen: OBS open, ⌘⇧5 or QuickTime recordings, screenshots, and screen sharing in Zoom, Teams, Meet or Discord. It pops back when you're done.", toggle("hide_when_recording")),
+    row("Quiet in calls", "No talking and no friends dropping by while you're in a call or meeting.", toggle("quiet_in_calls")),
+    row("Battery saver", "On battery or in Low Power Mode, your pet moves and animates less and friends don't drop by, so it barely touches your battery.", toggle("battery_saver")),
   ), section("Talking & friends",
     chatRow(),
     row("Friends visit", "Your other pets drop by now and then to hang out: they chat about your day, race, nap or dance together, then head home. Not while you're deep in work. Right-click your pet → Invite to call one over.", select("visitors", [["off", "Never"], ["sometimes", "Sometimes"], ["often", "Often"]])),
@@ -722,7 +726,7 @@ function demoInvoke(cmd) {
   if (cmd === "get_settings")
     return Promise.resolve(Object.assign({
       pet_name: "Biscuit", species: "cat", roam: true, roam_level: "curious", size: "m", theme: "system",
-      celebrate_exports: true, break_reminder_minutes: 90, idle_minutes: 5, track_projects: true, chattiness: "normal", visitors: "sometimes", follow_mouse: false, notices: "idle", focus_minutes: 25, hat: "", seasonal: true, work_outfits: true, display: "",
+      celebrate_exports: true, break_reminder_minutes: 90, idle_minutes: 5, track_projects: true, chattiness: "normal", visitors: "sometimes", follow_mouse: false, notices: "idle", focus_minutes: 25, hat: "", seasonal: true, work_outfits: true, display: "", hide_when_recording: true, quiet_in_calls: true, battery_saver: true,
       watch_everywhere: true, watch_folders: [], ignore_apps: ["1Password", "Keychain"],
       anthropic_api_key: "", ai_model: "claude-haiku-5-5",
     }, window.DEMO_SETTINGS || {}));

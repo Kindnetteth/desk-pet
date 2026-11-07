@@ -130,6 +130,68 @@ fn front_fullscreen(cover: bool) -> bool {
     screen::front_fullscreen(w.process_id as i64, cover)
 }
 
+/// On battery, or in Low Power Mode? Then the pet takes it easy (battery saver).
+#[tauri::command]
+fn power_saver() -> bool {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        use std::ffi::{c_char, c_void, CStr};
+        #[link(name = "IOKit", kind = "framework")]
+        extern "C" {
+            fn IOPSCopyPowerSourcesInfo() -> *const c_void;
+            fn IOPSGetProvidingPowerSourceType(blob: *const c_void) -> *const c_void;
+        }
+        #[link(name = "CoreFoundation", kind = "framework")]
+        extern "C" {
+            fn CFRelease(cf: *const c_void);
+            fn CFStringGetCString(s: *const c_void, buf: *mut c_char, size: isize, enc: u32) -> bool;
+        }
+        extern "C" {
+            fn objc_getClass(name: *const c_char) -> *mut c_void;
+            fn sel_registerName(name: *const c_char) -> *mut c_void;
+            fn objc_msgSend();
+        }
+        let mut battery = false;
+        let blob = IOPSCopyPowerSourcesInfo();
+        if !blob.is_null() {
+            let t = IOPSGetProvidingPowerSourceType(blob); // not owned
+            let mut buf = [0 as c_char; 64];
+            if !t.is_null() && CFStringGetCString(t, buf.as_mut_ptr(), 64, 0x0800_0100) {
+                battery = CStr::from_ptr(buf.as_ptr()).to_string_lossy() == "Battery Power";
+            }
+            CFRelease(blob);
+        }
+        let send_id: extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void = std::mem::transmute(objc_msgSend as *const ());
+        let send_b: extern "C" fn(*mut c_void, *mut c_void) -> i8 = std::mem::transmute(objc_msgSend as *const ());
+        let pi = send_id(objc_getClass(c"NSProcessInfo".as_ptr()), sel_registerName(c"processInfo".as_ptr()));
+        let low = !pi.is_null() && send_b(pi, sel_registerName(c"isLowPowerModeEnabled".as_ptr())) != 0;
+        battery || low
+    }
+    #[cfg(not(target_os = "macos"))]
+    false
+}
+
+/// Is your screen being recorded or shared? (what gave it away, or null)
+#[tauri::command]
+async fn screen_captured() -> Option<&'static str> {
+    tauri::async_runtime::spawn_blocking(screen::screen_captured).await.ok().flatten()
+}
+
+/// Ask macOS to leave the pet's windows out of screenshots and recordings.
+/// (Older capture paths respect it; newer ones may not, which is why the pet
+/// also ducks out when it spots a recording.)
+#[tauri::command]
+fn set_capture_hidden(app: AppHandle, hidden: bool) {
+    let a2 = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        for label in ["main", "visitor"] {
+            if let Some(w) = a2.get_webview_window(label) {
+                let _ = w.set_content_protected(hidden);
+            }
+        }
+    });
+}
+
 /// Is the pet on the Space you're looking at? (A visitor never shows up anywhere
 /// the pet itself isn't.)
 #[tauri::command]
@@ -782,6 +844,9 @@ fn main() {
             active_window,
             front_fullscreen,
             pet_on_active_space,
+            screen_captured,
+            set_capture_hidden,
+            power_saver,
             window_list,
             dock_rect,
             ax_status,

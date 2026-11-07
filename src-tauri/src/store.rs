@@ -77,6 +77,12 @@ pub struct Settings {
     pub work_outfits: bool,
     /// Which screen the pet lives on: "" = wherever you put it, otherwise a display's name.
     pub display: String,
+    /// Duck out of sight while your screen is being recorded or shared.
+    pub hide_when_recording: bool,
+    /// Stay quiet (no talking, no friends) during calls and meetings.
+    pub quiet_in_calls: bool,
+    /// On battery / Low Power Mode: move less, animate less.
+    pub battery_saver: bool,
 }
 
 impl Default for Settings {
@@ -107,6 +113,9 @@ impl Default for Settings {
             seasonal: true,
             work_outfits: true,
             display: String::new(),
+            hide_when_recording: true,
+            quiet_in_calls: true,
+            battery_saver: true,
         }
     }
 }

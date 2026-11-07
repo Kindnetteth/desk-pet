@@ -1328,7 +1328,8 @@
     draw();
     // a gallop needs quicker frames than a walk; standing around only redraws when something changes
     let timer = null;
-    const loop = () => { draw(); timer = setTimeout(loop, st.mode === "run" ? 70 : st.mode === "walk" ? 125 : 250); };
+    // standing around: a slow redraw (blinks, tail sway), slower still on battery
+    const loop = () => { draw(); timer = setTimeout(loop, st.mode === "run" ? 70 : st.mode === "walk" ? 125 : window.__petSaver ? 600 : 250); };
     timer = setTimeout(loop, 125);
     return {
       canvas,

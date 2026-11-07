@@ -258,14 +258,14 @@ async function skid(v, step) {
 // ambient particles for the current mood (every few seconds: each one keeps the
 // window redrawing while it floats, so they're a treat, not a constant stream)
 setInterval(() => {
-  if (!sprite || document.hidden) return;
+  if (!sprite || document.hidden || saver) return;
   const mood = currentMood();
   if (mood === "sleepy" && !walking) particle("z", 0, rand(4, 10), -rand(24, 34));
   else if (mood === "music" && Math.random() < 0.6) particle("note", 0);
 }, 4500);
 // bop along to music: two positions, swapped four times a second
 setInterval(() => {
-  const on = !document.hidden && wrap.classList.contains("mood-music") && !walking && !dragging;
+  const on = !document.hidden && !saver && wrap.classList.contains("mood-music") && !walking && !dragging;
   wrap.classList.toggle("bop-up", on && !wrap.classList.contains("bop-up"));
 }, 250);
 
@@ -993,6 +993,7 @@ function scheduleBehavior(ms) {
     ms = rand(a, b) * 1000 / prof().energy;
     // you're deep in work → I'll keep quieter and not distract you
     if (["editing", "coding", "design", "music"].includes(activity.category)) ms *= 1.6;
+    if (saver) ms *= 3; // battery saver: does things a third as often
   }
   behaveTimer = setTimeout(behave, ms);
 }
@@ -1418,6 +1419,7 @@ async function showAi(days) {
 // speech: the words type out one by one while the pet bobs along
 let typeTimer = null;
 function say(text, ms, extra = [], opts = {}) {
+  if (ducked) return; // hiding from a screen recording: not a peep
   if (currentView && currentView !== "msg" && bubbleOpen) return; // don't interrupt a recap you're reading
   if (dragging || falling || jumping) return;
   currentView = "msg";
@@ -1925,7 +1927,7 @@ function pumpNotices() {
     return;
   }
   if (mode === "idle" && activity.state === "awake" && working()) return retryNotices(30e3);
-  if (dragging || falling || jumping || visit || playing || (bubbleOpen && currentView !== "msg")) return retryNotices(2000);
+  if (ducked || dragging || falling || jumping || visit || playing || (bubbleOpen && currentView !== "msg")) return retryNotices(2000);
   noticeBusy = true;
   setTempMood("celebrate", 2600);
   burst();
@@ -1988,7 +1990,7 @@ async function noticeTick() {
   {
     const r0 = lastRect || petRect();
     const far = Math.hypot(c.x - (r0.x + S / 2), c.y - (r0.y + S / 2)) > 650;
-    noticeDelay = far && !playing && !hovering ? 1200 : 350;
+    noticeDelay = far && !playing && !hovering ? (saver ? 2500 : 1200) : (saver ? 700 : 350);
   }
   const r = lastRect || petRect();
   const px = r.x + S / 2, py = r.y + S / 2;
@@ -2295,7 +2297,7 @@ function reactToActivity() {
 // only a few, so each has its own cooldown, the hourly budget applies, and a
 // lot of them get a look or a hop instead of words. Nothing here is stored.
 let callSeenAt = 0, callStart = 0;
-function inCall() { return Date.now() - callSeenAt < 8 * 60e3; }
+function inCall() { return settings.quiet_in_calls !== false && Date.now() - callSeenAt < 8 * 60e3; }
 let editedSince = {}, fileMins = {}, lastSongAt = 0, wrapUp = null, beforeAway = "";
 let watchStart = 0, watchSaid = 0;
 const cooled = (k, ms) => { const m = memNow(); m.cool = m.cool || {}; if (Date.now() - (m.cool[k] || 0) < ms) return false; return true; };
@@ -2624,6 +2626,7 @@ function visitPoked(onHost) {
 }
 
 async function startVisit(invited) {
+  if (ducked) return false;
   if (!DEMO && (await checkFullscreen())) return false;
   if (visit || DEMO || !place || dragging || falling || jumping || playing || focusEnd || activity.state !== "awake") return false;
   if (bubbleOpen) { if (currentView !== "msg") return false; closeBubbleQuiet(); await layout(); }
@@ -2676,6 +2679,7 @@ async function runVisit() {
   // (the window itself always opens on this screen; walking in, the friend slides into view)
   await invoke("visitor_open", { x: clamp(startX - S / 2, area.x0, area.x1 - S), y: v.feet - S, size: S });
   if (!(await ready)) throw new Error("visitor window didn't load");
+  applyCaptureHidden(); // the friend stays out of captures too
   const shown = vWait("shown", 5000);
   vEmit({
     cmd: "init", species: v.id, S, x: startX, feet: v.feet, facing: -v.side, poof: v.arrive === "poof",
@@ -3054,8 +3058,10 @@ async function leave() {
 // full-screen app), or are you on a Space the pet isn't on? Then no friend
 // starts a visit (its window would open where you are, not at the pet's home).
 let fullscreenHere = false;
+let fsN = 0;
 async function checkFullscreen() {
   if (DEMO || !IS_MAC) return false;
+  if (saver && ++fsN % 2 && !visit) return fullscreenHere;
   let f = null;
   try { f = await invoke("active_window"); } catch {}
   const cx = f ? f.x + f.w / 2 : 0, cy = f ? f.y + f.h / 2 : 0;
@@ -3078,6 +3084,7 @@ setInterval(() => {
   if (DEMO || mode === "off" || visit || Date.now() < nextVisitAt) return;
   if (activity.state !== "awake" || working() || inCall() || bubbleOpen || walking || playing || napping || dragging) return;
   if (fullscreenHere) return; // a movie / game filling the pet's screen: no drop-ins
+  if (saver) return; // on battery: friends stay home
   nextVisitAt = Date.now() + (mode === "often" ? rand(12, 25) : rand(40, 90)) * 60e3;
   startVisit(false);
 }, 30e3);
@@ -3230,6 +3237,8 @@ function applyTheme() {
 }
 let shownDisplay = null;
 async function applySettings(first = false) {
+  if (typeof applyCaptureHidden === "function") applyCaptureHidden();
+  if (typeof powerTick === "function" && !first) powerTick();
   if (shownDisplay === null) shownDisplay = settings.display || "";
   const prevS = S;
   S = SIZES[settings.size] || SIZES.m;
@@ -3343,7 +3352,7 @@ function finishedSummary(events) {
   return parts.length ? parts.join(", ") + " finished" : "";
 }
 listen("export", (e) => {
-  if (settings.celebrate_exports === false) return;
+  if (settings.celebrate_exports === false || ducked) return;
   const x = e.payload;
   const title = niceTitle(x.name), what = whatIsIt(x.kind, x.name);
   // remember what you finished today: a second version of the same thing, or a big day, gets its own line
@@ -3418,7 +3427,7 @@ setInterval(async () => {
   clampPlace();
   setFacing(1);
   await layout();
-  if (win) { try { await win.show(); } catch {} }
+  if (win && !ducked) { try { await win.show(); } catch {} }
   setTimeout(() => {
     let met = false;
     try { met = !!localStorage.getItem("dp-met"); localStorage.setItem("dp-met", "1"); } catch {}
@@ -3429,6 +3438,50 @@ setInterval(async () => {
   }, 700);
   scheduleBehavior(9000);
 })();
+
+// ================================================================== battery saver
+// On battery or in Low Power Mode the pet takes it easy: fewer walks and tricks,
+// slower redraws, no floating particles or music bopping, no surprise visits,
+// and lazier checks. Settings → Behavior → "Battery saver".
+let saver = false;
+async function powerTick() {
+  if (DEMO) return;
+  let on = false;
+  if (settings.battery_saver !== false) { try { on = !!(await invoke("power_saver")); } catch {} }
+  if (on !== saver) { saver = on; window.__petSaver = on; if (!on) scheduleBehavior(); }
+}
+setInterval(powerTick, 30e3);
+setTimeout(powerTick, 1500);
+
+// ================================================================== staying out of recordings
+// Recording your screen (OBS, ⌘⇧5, QuickTime) or sharing it (Zoom, Teams, Meet,
+// Discord…)? The pet ducks out of sight, friends too, and pops back when you're
+// done. Settings → Behavior → "Hide when recording or sharing". macOS is also
+// asked to leave the pet out of captures, for recorders that still listen.
+let ducked = false;
+let duckN = 0;
+async function duckTick() {
+  if (DEMO || (saver && ++duckN % 2)) return;
+  const on = settings.hide_when_recording !== false;
+  let why = null;
+  if (on) { try { why = await invoke("screen_captured"); } catch {} }
+  if (why && !ducked) {
+    ducked = true;
+    if (bubbleOpen) closeBubbleQuiet();
+    if (visit && visit.aborted !== "hidden") { visit.aborted = "hidden"; vWaiters.forEach((r) => r(null)); vWaiters.clear(); invoke("visitor_close").catch(() => {}); }
+    stopWalking();
+    try { await win.hide(); } catch {}
+  } else if (!why && ducked) {
+    ducked = false;
+    if (dragging || falling) return;
+    try { await win.show(); } catch {}
+    wrap.classList.remove("popin"); void wrap.offsetWidth; wrap.classList.add("popin");
+    setTimeout(() => wrap.classList.remove("popin"), 500);
+    scheduleBehavior(4000);
+  }
+}
+setInterval(duckTick, 2000);
+const applyCaptureHidden = () => { if (!DEMO) invoke("set_capture_hidden", { hidden: settings.hide_when_recording !== false }).catch(() => {}); };
 
 // ================================================================== asking for window-title access (macOS)
 // Without "Screen Recording" the pet only knows app names, not project names.

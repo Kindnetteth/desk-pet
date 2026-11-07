@@ -98,6 +98,7 @@ mod mac {
         static kCGWindowOwnerPID: Ref;
         static kCGWindowOwnerName: Ref;
         static kCGWindowAlpha: Ref;
+        static kCGWindowName: Ref;
     }
 
     #[link(name = "IOKit", kind = "framework")]
@@ -470,6 +471,76 @@ mod mac {
         }
     }
 
+    /// Is your screen being recorded or shared right now? (No public API says so,
+    /// so this adds up the signs.) Returns what gave it away, or None.
+    pub fn screen_captured() -> Option<&'static str> {
+        unsafe {
+            // macOS's own "someone is watching the screen" flag (screen sharing, AirPlay…)
+            type Watcher = unsafe extern "C" fn() -> i32;
+            static WATCHER: std::sync::OnceLock<Option<Watcher>> = std::sync::OnceLock::new();
+            let f = WATCHER.get_or_init(|| {
+                extern "C" {
+                    fn dlopen(path: *const c_char, mode: i32) -> *mut c_void;
+                    fn dlsym(h: *mut c_void, name: *const c_char) -> *mut c_void;
+                }
+                let h = dlopen(c"/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight".as_ptr(), 1);
+                if h.is_null() {
+                    return None;
+                }
+                let p = dlsym(h, c"SLSIsScreenWatcherPresent".as_ptr());
+                let p = if p.is_null() { dlsym(h, c"CGSIsScreenWatcherPresent".as_ptr()) } else { p };
+                (!p.is_null()).then(|| std::mem::transmute::<*mut c_void, Watcher>(p))
+            });
+            if let Some(f) = f {
+                if f() != 0 {
+                    return Some("watcher");
+                }
+            }
+            // every window, on screen or not (OBS minimised still counts)
+            let arr = CGWindowListCopyWindowInfo(0, 0);
+            if arr.is_null() {
+                return None;
+            }
+            let mut found = None;
+            for i in 0..CFArrayGetCount(arr) {
+                let d = CFArrayGetValueAtIndex(arr, i);
+                let owner = to_string(CFDictionaryGetValue(d, kCGWindowOwnerName)).to_lowercase();
+                let name = to_string(CFDictionaryGetValue(d, kCGWindowName)).to_lowercase();
+                let layer = num_i64(d, kCGWindowLayer).unwrap_or(0);
+                // OBS is open: you're probably recording or streaming
+                if owner == "obs" || owner == "obs studio" || owner.starts_with("obs ") {
+                    found = Some("obs");
+                    break;
+                }
+                // ⌘⇧5 / QuickTime recording, or the screenshot overlay
+                if owner == "screencaptureui" && layer >= 20 {
+                    found = Some("macos");
+                    break;
+                }
+                // share toolbars in meeting apps
+                let meeting = ["zoom", "teams", "webex", "discord", "slack", "google chrome", "safari", "arc", "facetime", "skype"]
+                    .iter()
+                    .any(|m| owner.contains(m));
+                if meeting
+                    && (name.contains("share toolbar")
+                        || name.contains("sharing toolbar")
+                        || name.contains("you are screen sharing")
+                        || name.contains("you're screen sharing")
+                        || name.contains("is sharing your screen")
+                        || name.contains("stop sharing")
+                        || name.contains("sharing control bar")
+                        || name.contains("screen share")
+                        || name.contains("go live"))
+                {
+                    found = Some("share");
+                    break;
+                }
+            }
+            CFRelease(arr);
+            found
+        }
+    }
+
     /// Is the app in front showing a full-screen window (its own Space)?
     /// Asks Accessibility when allowed; otherwise guesses: a window covering the
     /// whole screen while the menu bar is hidden.
@@ -506,7 +577,11 @@ mod mac {
 }
 
 #[cfg(target_os = "macos")]
-pub use mac::{ax_request, ax_trusted, dock_rect, front_fullscreen, keeps_display_awake, windows};
+pub use mac::{ax_request, ax_trusted, dock_rect, front_fullscreen, keeps_display_awake, screen_captured, windows};
+#[cfg(not(target_os = "macos"))]
+pub fn screen_captured() -> Option<&'static str> {
+    None
+}
 #[cfg(not(target_os = "macos"))]
 pub fn front_fullscreen(_pid: i64, _cover: bool) -> bool {
     false
