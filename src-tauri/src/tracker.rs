@@ -102,6 +102,10 @@ pub fn start(
                         // not one we know by name: the app itself may say what it is
                         category = kinds.entry(win.process_path.clone()).or_insert_with(|| classify::says_it_is(&win.process_path)).unwrap_or(category);
                     }
+                    if category == "browsing" {
+                        // Google Docs in a tab is writing, not browsing
+                        category = classify::web_category(&win.title).unwrap_or(category);
+                    }
                     if category == "coding" {
                         last_dev = Some(Instant::now());
                     } else if classify::is_ai_assistant(&raw)
@@ -152,7 +156,7 @@ pub fn start(
                         }
                     }
                     // A plugin window, an export dialog, the Save box: still the same project.
-                    if titles_ok && !known && matches!(category, "coding" | "editing" | "design" | "music") {
+                    if titles_ok && !known && matches!(category, "coding" | "editing" | "design" | "music" | "writing" | "office") {
                         if !project.is_empty() {
                             sticky.insert(app_name.clone(), (project.clone(), Instant::now()));
                         } else if win.title.trim().is_empty() || classify::side_window(&raw, &win.title) {

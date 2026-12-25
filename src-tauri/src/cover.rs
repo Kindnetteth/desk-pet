@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::sync::Mutex;
 
-type Id = *mut c_void;
+pub type Id = *mut c_void;
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Rect {
@@ -21,7 +21,7 @@ pub struct Rect {
 extern "C" {
     fn sel_registerName(name: *const c_char) -> Id;
     fn objc_getClass(name: *const c_char) -> Id;
-    fn objc_msgSend();
+    pub fn objc_msgSend();
     fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
 }
 #[link(name = "CoreGraphics", kind = "framework")]
@@ -43,18 +43,19 @@ extern "C" {
     fn CFArrayCreate(a: Id, v: *const *const c_void, n: isize, cb: Id) -> Id;
 }
 
-fn sel(n: &CStr) -> Id {
+pub fn sel(n: &CStr) -> Id {
     unsafe { sel_registerName(n.as_ptr()) }
 }
-fn class(n: &CStr) -> Id {
+pub fn class(n: &CStr) -> Id {
     unsafe { objc_getClass(n.as_ptr()) }
 }
 macro_rules! send {
     ($o:expr, $s:expr $(, $t:ty: $v:expr)* => $r:ty) => {{
-        let f: extern "C" fn(Id, Id $(, $t)*) -> $r = std::mem::transmute(objc_msgSend as *const ());
-        f($o, sel($s) $(, $v)*)
+        let f: extern "C" fn($crate::cover::Id, $crate::cover::Id $(, $t)*) -> $r = std::mem::transmute($crate::cover::objc_msgSend as *const ());
+        f($o, $crate::cover::sel($s) $(, $v)*)
     }};
 }
+pub(crate) use send;
 
 // one picture window per pet window, kept and reused (addresses, used on the main thread only)
 static COVERS: Mutex<Option<HashMap<String, (usize, usize)>>> = Mutex::new(None);

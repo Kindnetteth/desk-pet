@@ -114,6 +114,43 @@ pub fn is_code_helper(app: &str) -> bool {
     is_ai_assistant(app) || mentions(&l, "opencode") || mentions(&l, "codex")
 }
 
+const LEARNING: &[&str] = &[
+    "anki", "duolingo", "quizlet", "khan academy", "brilliant", "babbel", "busuu", "geogebra", "zotero", "mendeley", "moodle",
+    "blackboard", "wolfram", "mathematica", "remnote", "coursera", "udemy",
+];
+const OFFICE: &[&str] = &[
+    "excel", "numbers", "powerpoint", "keynote", "calendar", "fantastical", "reminders", "things", "todoist", "ticktick", "omnifocus",
+    "trello", "asana", "jira", "clickup", "airtable", "quickbooks", "salesforce", "tableau", "power bi", "microsoft project", "libreoffice",
+    "openoffice",
+];
+/// apps where a window is a document you're writing
+const DOCUMENTS: &[&str] = &["word", "winword", "pages", "scrivener", "ulysses", "ia writer", "final draft", "typora", "textedit"];
+/// and the ones for notes, which are nobody's business: their titles are never kept
+const NOTES: &[&str] = &["notes", "obsidian", "notion", "bear", "onenote", "evernote", "craft", "logseq", "joplin", "simplenote", "goodnotes", "notability", "day one"];
+
+/// Sites that are really an app: what you're doing there, from the tab's title. Only when the
+/// site signs its name ("My essay - Google Docs"), never because a page mentions it.
+pub fn web_category(title: &str) -> Option<&'static str> {
+    let l = title.to_lowercase();
+    let parts: Vec<&str> = l.split(|c| c == '|' || c == '—' || c == '–' || c == '•' || c == '·').flat_map(|p| p.split(" - ")).map(|p| p.trim()).collect();
+    if parts.iter().any(|p| p.ends_with(" search") || *p == "youtube" || *p == "reddit") {
+        return None;
+    }
+    parts.iter().find_map(|p| match *p {
+        "google docs" | "overleaf" | "online latex editor overleaf" | "notion" | "word" | "microsoft word online" | "substack" | "medium" => Some("writing"),
+        "google sheets" | "google slides" | "google calendar" | "google forms" | "airtable" | "trello" | "asana" | "jira" | "clickup" | "excel" | "powerpoint" => {
+            Some("office")
+        }
+        "duolingo" | "khan academy" | "quizlet" | "coursera" | "udemy" | "brilliant" | "google classroom" | "edx" | "codecademy" => Some("learning"),
+        "figma" | "canva" | "photopea" | "tinkercad" | "pixlr" | "adobe express" => Some("design"),
+        "github" | "gitlab" | "replit" | "codepen" | "codesandbox" | "stackblitz" => Some("coding"),
+        "bandlab" | "soundtrap" | "chrome music lab" => Some("music"),
+        "chess.com" | "lichess.org" | "roblox" | "poki" | "coolmath games" => Some("gaming"),
+        "wattpad" | "archive of our own" | "goodreads" | "kindle" | "kindle cloud reader" | "webtoon" | "royal road" => Some("reading"),
+        _ => None,
+    })
+}
+
 pub fn category(app: &str) -> &'static str {
     let l = app.to_lowercase();
     let has = |words: &[&str]| words.iter().any(|w| mentions(&l, w));
@@ -130,6 +167,15 @@ pub fn category(app: &str) -> &'static str {
         "handbrake",
         "obs",
         "obs64",
+        "filmora",
+        "vegas",
+        "camtasia",
+        "screenflow",
+        "descript",
+        "shotcut",
+        "kdenlive",
+        "streamlabs",
+        "clipchamp",
     ]) {
         "editing"
     } else if has(&[
@@ -160,6 +206,13 @@ pub fn category(app: &str) -> &'static str {
         "nuendo",
         "ardour",
         "vcv rack",
+        "musescore",
+        "sibelius",
+        "dorico",
+        "guitar pro",
+        "traktor",
+        "djay",
+        "virtualdj",
     ]) {
         "music"
     } else if has(&[
@@ -183,6 +236,21 @@ pub fn category(app: &str) -> &'static str {
         "zbrush",
         "houdini",
         "maya",
+        "sketchup",
+        "autocad",
+        "fusion 360",
+        "autodesk fusion",
+        "solidworks",
+        "freecad",
+        "rhinoceros",
+        "revit",
+        "capture one",
+        "darktable",
+        "inkscape",
+        "photomator",
+        "coreldraw",
+        "bambu studio",
+        "prusaslicer",
     ]) {
         "design"
     } else if has(&[
@@ -231,8 +299,23 @@ pub fn category(app: &str) -> &'static str {
         "parsec",
         "league",
         "epic games",
+        "battle.net",
+        "openemu",
+        "geforce now",
+        "stardew",
+        "terraria",
+        "the sims",
+        "fortnite",
+        "valorant",
+        "genshin",
     ]) {
         "gaming"
+    } else if has(LEARNING) {
+        "learning"
+    } else if has(OFFICE) {
+        "office"
+    } else if has(DOCUMENTS) || has(NOTES) {
+        "writing"
     } else if has(&["spotify", "music", "evermusic", "vox", "tidal", "soundcloud", "podcasts", "audible", "deezer", "qobuz"]) {
         // listening, not making
         "listening"
@@ -261,7 +344,7 @@ pub fn category(app: &str) -> &'static str {
     ]) {
         // watching, not making
         "watching"
-    } else if has(&["kindle", "books", "calibre", "adobe reader", "foxit"]) {
+    } else if has(&["kindle", "books", "calibre", "adobe reader", "acrobat", "foxit", "reeder", "netnewswire", "instapaper", "readwise", "kobo", "news"]) {
         "reading"
     } else if has(&[
         "claude", "chatgpt", "discord", "messages", "slack", "whatsapp", "telegram", "mail", "outlook", "zoom", "teams",
@@ -297,7 +380,10 @@ pub fn says_it_is(_: &Path) -> Option<&'static str> {
 fn kind_of(uti: &str) -> Option<&'static str> {
     let k = uti.strip_prefix("public.app-category.")?;
     match k {
-        "graphics-design" => Some("design"),
+        "graphics-design" | "photography" => Some("design"),
+        "education" => Some("learning"),
+        "business" | "finance" => Some("office"),
+        "news" => Some("reading"),
         "books" => Some("reading"),
         "social-networking" => Some("chatting"),
         _ if k.ends_with("games") => Some("gaming"),
@@ -444,11 +530,24 @@ const PROJECT_EXTS: &[&str] = &[
     ".jpg",
     ".mp4",
     ".mov",
+    ".docx",
+    ".doc",
+    ".pages",
+    ".scriv",
+    ".rtf",
+    ".txt",
+    ".md",
+    ".xlsx",
+    ".numbers",
+    ".pptx",
+    ".key",
+    ".fdx",
 ];
 
 /// Best guess at the "project" from a window title.
 pub fn project(app: &str, title: &str) -> String {
     let title = title.trim().trim_start_matches('*').trim();
+    let title = title.strip_suffix("— Edited").unwrap_or(title).trim(); // (a Mac document with changes)
     if title.is_empty() {
         return String::new();
     }
@@ -460,6 +559,9 @@ pub fn project(app: &str, title: &str) -> String {
         || cat == "watching"
         || cat == "reading"
         || cat == "other"
+        || cat == "learning"
+        || cat == "writing" && NOTES.iter().any(|w| mentions(&app.to_lowercase(), w))
+        || cat == "office" && !["excel", "numbers", "powerpoint", "keynote"].iter().any(|w| mentions(&app.to_lowercase(), w))
     {
         return String::new();
     }
@@ -699,7 +801,7 @@ pub fn scene(category: &str, media: Option<&Media>, in_call: bool) -> &'static s
         return "meeting";
     }
     match category {
-        "editing" | "music" | "design" | "coding" => "work",
+        "editing" | "music" | "design" | "coding" | "writing" | "office" | "learning" => "work",
         "watching" => "watching",
         "listening" => "listening",
         "gaming" => "gaming",
@@ -1484,7 +1586,7 @@ mod tests {
     fn creator_apps() {
         assert_eq!(category("OBS"), "editing");
         assert_eq!(category("obs64"), "editing");
-        assert_eq!(category("Obsidian"), "other");
+        assert_eq!(category("Obsidian"), "writing"); // (and not OBS)
         assert_eq!(category("Aseprite"), "design");
         assert_eq!(category("CLIPStudioPaint"), "design");
         assert_eq!(category("GameMaker"), "coding");
@@ -1745,5 +1847,40 @@ mod tests {
         }
         let _ = std::panic::take_hook();
         assert!(bad.is_empty(), "crashed on:\n{}", bad.join("\n"));
+    }
+
+    #[test]
+    fn everyday_apps() {
+        for (app, want) in [
+            ("Microsoft Word", "writing"), ("Pages", "writing"), ("Notes", "writing"), ("Notion", "writing"), ("Craft", "writing"), ("Scrivener", "writing"),
+            ("Microsoft Excel", "office"), ("Numbers", "office"), ("Keynote", "office"), ("Calendar", "office"), ("Notion Calendar", "office"), ("Things3", "office"),
+            ("Anki", "learning"), ("Duolingo", "learning"), ("Minecraft", "gaming"), ("The Sims 4", "gaming"), ("QuickBooks", "office"), ("Books", "reading"),
+            ("1Password", "other"), ("Finder", "other"), ("WordPress", "other"), ("VMware Fusion", "other"), ("Autodesk Fusion", "design"), ("Mail", "chatting"),
+        ] {
+            assert_eq!(category(app), want, "{app}");
+        }
+    }
+
+    #[test]
+    fn sites_that_are_apps() {
+        assert_eq!(web_category("Chapter 3 - Google Docs - Google Chrome"), Some("writing"));
+        assert_eq!(web_category("Budget - Google Sheets"), Some("office"));
+        assert_eq!(web_category("Learn Spanish | Duolingo"), Some("learning"));
+        assert_eq!(web_category("Poster – Figma"), Some("design"));
+        for t in ["how to use google docs - Google Search", "figma - Google Search", "Canva - tutorial - YouTube", "Why I left Notion for paper", "Gmail", ""] {
+            assert_eq!(web_category(t), None, "{t}");
+        }
+    }
+
+    #[test]
+    fn documents_have_names_and_notes_stay_private() {
+        assert_eq!(project("Microsoft Word", "Chapter 3.docx"), "Chapter 3");
+        assert_eq!(project("Microsoft Word", "Chapter 3.docx - Word"), "Chapter 3");
+        assert_eq!(project("Pages", "My essay"), "My essay");
+        assert_eq!(project("Pages", "My essay — Edited"), "My essay");
+        assert_eq!(project("Microsoft Excel", "Budget 2026.xlsx"), "Budget 2026");
+        for app in ["Notes", "Notion", "Obsidian", "Day One", "Calendar", "Reminders", "Anki"] {
+            assert_eq!(project(app, "something private"), "", "{app}");
+        }
     }
 }

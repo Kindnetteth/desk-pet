@@ -54,7 +54,7 @@ pub fn summarize(settings: &Settings, recap: &Recap) -> Result<String, String> {
     };
     let prompt = format!(
         "You are {name}, a tiny, cheerful desk pet living on the user's computer screen. \
-The user is a creator: video editing, music production, thumbnails, and game dev. \
+{into}\
 Here is a log of what they did on their computer {period}:\n\n{log}\n\
 Important: time in video players or streaming sites (IINA, VLC, QuickTime, Netflix, YouTube…) and music apps \
 is leisure and rest, not work. Never call watching a movie or listening to music a project, and don't imply \
@@ -63,6 +63,10 @@ Write a short recap in your pet voice (3-4 sentences, max 70 words): what they m
 one thing worth celebrating, and one gentle, specific suggestion (e.g. a project they haven't touched, or a break). \
 Plain text, no markdown, at most one emoji.",
         name = settings.pet_name,
+        into = match crate::hobbies::in_words(&crate::hobbies::known(&settings.hobbies)) {
+            w if w.is_empty() => String::new(),
+            w => format!("The user is into: {w}. "),
+        },
         log = recap.text
     );
     call(

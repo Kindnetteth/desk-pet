@@ -6,6 +6,8 @@ mod backup;
 mod classify;
 mod cover;
 mod dock;
+mod handoff;
+mod hobbies;
 mod progress;
 mod screen;
 mod store;
@@ -106,6 +108,7 @@ fn save_settings(
     }
     if let Ok(mut p) = state.progress.lock() {
         p.set_active(&settings.species);
+        p.set_hobbies(&settings.hobbies);
     }
     if let Ok(mut s) = state.settings.write() {
         *s = settings.clone();
@@ -288,6 +291,31 @@ async fn window_list() -> Vec<screen::Win> {
         .unwrap_or_default()
 }
 
+/// The window the pet is standing on (0 = none). While it's on one, a small loop
+/// watches just that window and says "ride-changed" the moment it moves or goes.
+static RIDING: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+#[tauri::command]
+fn watch_ride(app: tauri::AppHandle, id: i64) {
+    use std::sync::atomic::Ordering::SeqCst;
+    if RIDING.swap(id, SeqCst) == id || id == 0 {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    std::thread::spawn(move || {
+        let mut last = screen::window_at(id);
+        while RIDING.load(SeqCst) == id {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            let now = screen::window_at(id);
+            if now != last {
+                last = now;
+                let _ = app.emit("ride-changed", id);
+            }
+        }
+    });
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+}
+
 /// The Dock's exact edges (needs Accessibility; None otherwise).
 #[tauri::command]
 async fn dock_rect() -> Option<screen::Rect> {
@@ -467,6 +495,21 @@ fn reveal_file(path: String) -> Result<(), String> {
         }
         _ => Err("gone".into()),
     }
+}
+
+/// You're pulling these files out of the pet's paws: carry on as a normal file drag.
+#[tauri::command]
+#[allow(unused_variables)]
+fn hand_over(window: tauri::WebviewWindow, paths: Vec<String>) -> bool {
+    #[cfg(target_os = "macos")]
+    if let Ok(ns) = window.ns_window() {
+        return handoff::drag_out(window.app_handle().clone(), ns, &paths);
+    }
+    false
+}
+#[tauri::command]
+fn files_there(paths: Vec<String>) -> Vec<bool> {
+    paths.iter().map(|p| Path::new(p).exists()).collect()
 }
 
 /// Older "finished" entries only kept the file's name: find it (newest file with exactly
@@ -1159,6 +1202,9 @@ fn main() {
             window_list,
             dock_rect,
             ax_status,
+            watch_ride,
+            hand_over,
+            files_there,
             ax_request,
             get_progress,
             visitor_open,
@@ -1239,8 +1285,18 @@ fn main() {
             }
             let store = Arc::new(Mutex::new(store::Store::load(&data_dir)));
             let progress = Arc::new(Mutex::new(progress::ProgressStore::load(&data_dir)));
-            if let (Ok(mut p), Ok(s)) = (progress.lock(), settings.read()) {
+            if let (Ok(mut p), Ok(mut s)) = (progress.lock(), settings.write()) {
+                // here since before the hobby question: the answer is already in the numbers
+                if !s.hobbies_asked && s.hobbies.is_empty() {
+                    let guess = p.guess_hobbies();
+                    if !guess.is_empty() {
+                        s.hobbies = guess;
+                        s.hobbies_asked = true;
+                        let _ = s.save(&data_dir);
+                    }
+                }
                 p.set_active(&s.species);
+                p.set_hobbies(&s.hobbies);
             }
             app.manage(AppState {
                 progress: progress.clone(),
@@ -1267,6 +1323,8 @@ fn main() {
                 recent,
                 progress.clone(),
             );
+
+            handoff::start(app.handle().clone(), settings.clone());
 
             // Menu-bar / system-tray menu
             let menu = tray_menu(app.handle(), &settings.read().map(|s| s.clone()).unwrap_or_default())?;

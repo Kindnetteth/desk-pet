@@ -447,3 +447,12 @@ img, canvas, .pixelated { image-rendering: pixelated; }
 .mv { height: 26px; padding: 0 11px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel2); color: inherit; font: 550 12.5px/1 inherit; font-family: inherit; cursor: pointer; }
 .mv:hover { border-color: currentColor; } .mv:active { transform: scale(.96); }
 .mv.rare { border-color: #e0a93a; }
+
+/* what you're into: a small grid of choices */
+.hobs { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 6px; }
+.hob { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; border: 0; border-radius: 11px; background: var(--field); color: var(--ink); font: 600 13px/1 var(--text-font); text-align: left; white-space: nowrap; cursor: pointer; box-shadow: inset 0 0 0 1.5px transparent; transition: background .12s, box-shadow .12s; }
+.hob img { width: 21px; height: 21px; image-rendering: pixelated; flex: none; }
+.hob:hover { filter: brightness(.97); }
+.hob.on { box-shadow: inset 0 0 0 2px var(--accent); }
+.hobcard { padding: 14px 16px 15px; } .hobcard .desc { margin: 0 0 11px; }
+.pg-into { border: 0; background: none; padding: 0; margin-left: auto; color: var(--muted); font: 600 12.5px/1.2 var(--text-font); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }

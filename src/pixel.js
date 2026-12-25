@@ -454,8 +454,8 @@
         tail(g, p, mode, bob) {
           const s = p.tail ? 1 : 0;
           if (mode === "sleep") { return; }
-          if (mode === "sit") { capsule(g, 9, 29.5, 3, 29, 2.4, "fur"); capsule(g, 3, 29, 1.5, 25.5 - s, 2.1, "belly"); return; }
-          capsule(g, 7, 21 + bob, 3, 18.5 + bob - s, 2.7, "fur"); capsule(g, 3, 18.5 + bob - s, 1.2, 17.5 + bob - s, 2.1, "belly");
+          if (mode === "sit") { capsule(g, 9, 29.5, 4.2, 29, 2.4, "fur"); capsule(g, 4.2, 28.4, 3.4, 24.6 - s, 2.1, "belly"); return; }
+          capsule(g, 7, 21 + bob, 4.2, 18 + bob - s, 2.5, "fur"); capsule(g, 3.8, 17 + bob - s, 3.4, 14.8 + bob - s, 2.1, "belly");
         },
         muzzle: (g, hx, hy) => { poly(g, [[hx + 1, hy + 0.2], [hx + 6.6, hy + 1.6], [hx + 1, hy + 4]], "belly"); },
         sleepTail: (g) => { capsule(g, 6, 29.6, 14, 30.4, 2.2, "fur"); capsule(g, 14, 30.4, 18, 30.6, 1.7, "belly"); },
@@ -482,9 +482,11 @@
         },
         tail(g, p, mode, bob) {
           const s = p.tail ? 1 : 0;
-          if (mode === "sleep") { capsule(g, 7, 29, 2, 30.5, 1.3, "fur"); poly(g, [[0, 28], [3, 30.5], [0, 31.5]], "wing"); return; }
-          if (mode === "sit") { capsule(g, 9, 30.5, 3, 30.5, 1.3, "fur"); poly(g, [[0.5, 27.5 - s], [3.5, 29.5], [0.5, 31.5]], "wing"); return; }
-          capsule(g, 7, 23 + bob, 2, 25.5 + bob - s, 1.4, "fur"); poly(g, [[-0.5, 22.5 + bob - s], [3, 25 + bob - s], [-0.5, 28.5 + bob - s]], "wing");
+          // (curled up behind it, so the whole arrow tip fits in the picture)
+          if (mode === "sleep") { capsule(g, 8, 29.5, 5, 29.6, 1.1, "fur"); poly(g, [[1, 29.5], [5.4, 26.6], [5.4, 31]], "wing"); return; }
+          const y = mode === "sit" ? 29.8 : 23.5 + bob, x = mode === "sit" ? 9 : 8;
+          capsule(g, x, y, 4.2, y, 1.2, "fur"); capsule(g, 4.2, y, 3.4, y - 3.5 - s, 1, "fur");
+          poly(g, [[1, y - 3 - s], [6.2, y - 3 - s], [3.6, y - 8.2 - s]], "wing");
         },
         back(g, p, mode, bob) {
           if (mode === "sleep") { poly(g, [[11, 24], [8, 18.5], [17, 23]], "wing"); return; }
@@ -563,10 +565,10 @@
         tail(g, p, mode, bob) {
           const s = p.tail ? 1 : 0;
           if (mode === "sleep") { capsule(g, 6, 29.5, 16, 30.5, 2.2, "fur"); capsule(g, 9, 29.8, 10.5, 30.2, 2.3, "ring"); capsule(g, 13, 30.2, 14.3, 30.4, 2.3, "ring"); return; }
-          if (mode === "sit") { capsule(g, 9, 29.5, 2.5, 28.5, 2.2, "fur"); capsule(g, 6.5, 29.2, 5.3, 29, 2.3, "ring"); capsule(g, 3.6, 28.7, 2.6, 28.5, 2.2, "ring"); return; }
-          capsule(g, 7, 22 + bob, 2, 18.5 + bob - s, 2.4, "fur");
-          capsule(g, 5.3, 20.8 + bob - s * 0.3, 4.6, 20.3 + bob - s * 0.4, 2.5, "ring");
-          capsule(g, 2.9, 19.3 + bob - s * 0.7, 2.3, 18.8 + bob - s * 0.8, 2.4, "ring");
+          if (mode === "sit") { capsule(g, 9, 29.5, 3.6, 28, 2.2, "fur"); capsule(g, 7, 29.1, 6.2, 28.9, 2.3, "ring"); capsule(g, 3.9, 28, 3.5, 27.2, 2.2, "ring"); return; }
+          capsule(g, 7, 22 + bob, 3.8, 16.6 + bob - s, 2.4, "fur");
+          capsule(g, 5.6, 19.8 + bob - s * 0.4, 5.2, 19.2 + bob - s * 0.5, 2.5, "ring");
+          capsule(g, 3.8, 16.6 + bob - s, 3.7, 15.8 + bob - s, 2.4, "ring");
         },
         muzzle: (g, hx, hy) => { ellipse(g, hx + 3.4, hy + 1.8, 2.5, 1.9, "belly"); ellipse(g, hx - 0.5, hy + 1.6, 1.6, 1.3, "belly"); },
         marks(g, H) {
@@ -765,10 +767,10 @@
         tail(g, p, mode, bob) {
           const s = p.tail ? 1 : 0;
           if (mode === "sleep") { capsule(g, 6, 29.5, 16, 30.5, 2.1, "fur"); capsule(g, 9, 29.8, 10.4, 30.2, 2.2, "ring"); capsule(g, 13, 30.2, 14.4, 30.4, 2.2, "ring"); return; }
-          if (mode === "sit") { capsule(g, 9, 29.5, 2.5, 28.5, 2.1, "fur"); capsule(g, 6.5, 29.2, 5.3, 29, 2.2, "ring"); capsule(g, 3.6, 28.7, 2.6, 28.5, 2.1, "ring"); return; }
-          capsule(g, 7, 22 + bob, 2, 18.5 + bob - s, 2.3, "fur");
-          capsule(g, 5.3, 20.8 + bob - s * 0.3, 4.6, 20.3 + bob - s * 0.4, 2.4, "ring");
-          capsule(g, 2.9, 19.3 + bob - s * 0.7, 2.3, 18.8 + bob - s * 0.8, 2.3, "ring");
+          if (mode === "sit") { capsule(g, 9, 29.5, 3.6, 28, 2.1, "fur"); capsule(g, 7, 29.1, 6.2, 28.9, 2.2, "ring"); capsule(g, 3.9, 28, 3.5, 27.2, 2.1, "ring"); return; }
+          capsule(g, 7, 22 + bob, 3.8, 16.6 + bob - s, 2.3, "fur");
+          capsule(g, 5.6, 19.8 + bob - s * 0.4, 5.2, 19.2 + bob - s * 0.5, 2.4, "ring");
+          capsule(g, 3.8, 16.6 + bob - s, 3.7, 15.8 + bob - s, 2.3, "ring");
         },
         muzzle: (g, hx, hy) => { poly(g, [[hx + 1, hy + 0.4], [hx + 6.4, hy + 1.6], [hx + 1, hy + 3.6]], "belly"); },
         marks(g, H, p) {
@@ -803,7 +805,7 @@
           const s = p.tail ? 1 : 0;
           if (mode === "sleep") { poly(g, [[7, 27.5], [0.5, 29 + s], [7, 31]], "fur2"); return; }
           if (mode === "sit") { poly(g, [[8, 27], [1, 29 + s], [8, 31]], "fur2"); return; }
-          poly(g, [[7, 22.5 + bob], [0, 22 + bob + s], [1, 25 + bob + s], [7, 27.5 + bob]], "fur2");
+          poly(g, [[7, 22.5 + bob], [1, 22.4 + bob + s], [1.6, 24.4 + bob + s], [7, 27.5 + bob]], "fur2");
         },
         muzzle() {},
         marks(g, H, p) { if (p.mode === "sleep") return; const y = Math.floor(H.y + 2); px(g, H.x + 2, y, "#5a2440"); px(g, H.x + 3, y + 0.6, "#5a2440"); px(g, H.x + 4, y + 0.6, "#5a2440"); px(g, H.x + 5, y, "#5a2440"); },
@@ -926,10 +928,18 @@
 
 
   // ---------------------------------------------------------------- custom rigs
-  // with a hat on, a bunny's long ears hang down beside its head (seen from the side)
-  function lopEar(g, H, flop) { PART = "ears"; capsule(g, H.x - 3, H.y - 2, H.x - 4.6 - flop, H.y + 5, 1.5, "fur"); PART = "body"; H.lop = flop; }
+  // with a hat on, a bunny's long ears hang down close to its cheeks, wider toward a round tip
+  // (seen from the side; [row, first pixel, how wide])
+  const LOP = [[-3, -3, 2], [-2, -4, 3], [-1, -4, 3], [0, -5, 4], [1, -5, 4], [2, -5, 4], [3, -5, 4], [4, -5, 4], [5, -4, 2]];
+  function lopEar(g, H, flop) { const k = flop ? 1 : 0; PART = "ears"; ear(g, H.x, H.y, "fur2", LOP.map(([r, a, w]) => [r, a - (r > 1 ? k : 0), w])); PART = "body"; H.lop = k; }
   // an ear, row by row: [row, first pixel, how wide]
   function ear(g, x, y, mat, rows) { for (const [r, a, w] of rows) rect(g, x + a, y + r, w, 1, mat); }
+  // both ears standing up, seen from the side. lean: how far the tips trail back
+  function sideEars(g, H, lean) {
+    const l = (r) => (r < -8 ? lean : r < -5 ? Math.floor(lean / 2) : 0);
+    for (const [mat, rows] of [["fur2", [[-10, -5, 2], [-9, -5, 3], [-8, -5, 3], [-7, -4, 2], [-6, -4, 2], [-5, -3, 2], [-4, -3, 2], [-3, -3, 2]]], ["fur", [[-11, -1, 2], [-10, -1, 3], [-9, -1, 3], [-8, -1, 3], [-7, -1, 3], [-6, -1, 3], [-5, -1, 3], [-4, -1, 3], [-3, 0, 3]]]]) ear(g, H.x, H.y, mat, rows.map(([r, a, w]) => [r, a - l(r), w]));
+    H.pink = [-9, -8, -7, -6].map((r) => [H.x - l(r), H.y + r]);
+  }
   function bunny(g, p) {
     if (p.mode === "front") {
       PART = "tail"; ellipse(g, 21, 29, 2.4, 2.2, "belly");
@@ -938,7 +948,8 @@
       ellipse(g, 16, 26, 3.4, 4, "belly");
       const f = p.tail ? 0.6 : 0;
       PART = "ears";
-      if (p.hat) { capsule(g, 10.5, 11, 8 - f, 21, 1.6, "fur"); capsule(g, 21.5, 11, 24 + f, 21, 1.6, "fur"); }
+      if (p.hat) { const k = p.tail ? 1 : 0;
+        for (const [y, x, w] of [[10, 9, 3], [11, 8, 3], [12, 8, 3], [13, 7, 4], [14, 7, 4], [15, 7, 4], [16, 7, 4], [17, 7, 5], [18, 7, 5], [19, 7, 5], [20, 8, 3]]) { const d = y > 15 ? k : 0; rect(g, x - d, y, w, 1, "fur2"); rect(g, 32 - x - w + d, y, w, 1, "fur2"); } }
       else { const k = p.tail ? 1 : 0; // (rounded tips, clear of the top edge; now and then one ear flicks)
         ear(g, 0, 0, "fur", [[2, 11, 2], [3, 11, 3], [4, 11, 3], [5, 11, 3], [6, 11, 3], [7, 11, 3], [8, 11, 3], [9, 12, 3], [10, 12, 3]]);
         ear(g, 0, 0, "fur", [[2, 19 + k, 2], [3, 18 + k, 3], [4, 18 + k, 3], [5, 18, 3], [6, 18, 3], [7, 18, 3], [8, 18, 3], [9, 17, 3], [10, 17, 3]]); }
@@ -960,8 +971,9 @@
       ellipse(g, 7, 25.5, 2.5, 2.4, "belly"); rect(g, 7, 30, 9, 2, "fur2");
       ellipse(g, 13, 26.5, 7.4, 4.6, "fur"); rect(g, 18, 28, 2, 4, "fur");
       const H = { x: 20.5, y: 22 };
-      if (!p.hat) { capsule(g, H.x - 1.5, H.y - 2.5, H.x - 8, H.y - 5, 1.4, "fur2"); capsule(g, H.x, H.y - 3, H.x - 6.5, H.y - 6.8, 1.5, "fur"); }
-      ellipse(g, H.x, H.y, 4.8, 4.3, "fur");
+      const E = { x: 20, y: 22 }; PART = "ears";
+      if (!p.hat) { sideEars(g, E, 1); H.pink = E.pink; }
+      PART = "head"; ellipse(g, H.x, H.y, 4.8, 4.3, "fur"); PART = "body";
       if (p.hat) lopEar(g, H, 0);
       H.top = H.y - 4.3; return H;
     }
@@ -988,20 +1000,10 @@
       PART = "legs"; rect(g, 17, 27 + y, 2, 5 - Math.max(0, -y) + (y < 0 ? 0 : 0), "fur");
       H = { x: 20, y: 18 + y, rx: 4.8, ry: 4.3 };
       // ears
-      const flop = p.tail ? 0.6 : 0;
       PART = "ears";
-      if (!p.hat) {
-        const k = p.tail ? 1 : 0;
-        if (p.mode === "walk" && (p.phase === 1 || p.phase === 2)) { // mid-hop: streaming back
-          ear(g, H.x, H.y, "fur2", [[-8, -7, 2], [-7, -7, 3], [-6, -6, 3], [-5, -5, 3], [-4, -4, 3], [-3, -3, 3]]);
-          ear(g, H.x, H.y, "fur", [[-10, -5, 2], [-9, -5, 3], [-8, -4, 3], [-7, -3, 3], [-6, -2, 3], [-5, -2, 3], [-4, -1, 3], [-3, -1, 3]]);
-        } else {
-          ear(g, H.x, H.y, "fur2", [[-10, -5 - k, 2], [-9, -5 - k, 3], [-8, -5, 3], [-7, -4, 2], [-6, -4, 2], [-5, -3, 2], [-4, -3, 2], [-3, -3, 2]]);
-          ear(g, H.x, H.y, "fur", [[-11, -1, 2], [-10, -1, 3], [-9, -1, 3], [-8, -1, 3], [-7, -1, 3], [-6, -1, 3], [-5, -1, 3], [-4, -1, 3], [-3, 0, 3]]);
-        }
-      }
+      if (!p.hat) sideEars(g, H, stretch ? 2 : p.tail ? 1 : 0); // (mid-hop the tips trail behind)
       PART = "head"; ellipse(g, H.x, H.y, 4.8, 4.3, "fur"); PART = "body";
-      if (p.hat) lopEar(g, H, flop);
+      if (p.hat) lopEar(g, H, p.tail ? 0.6 : 0);
     }
     H.top = H.y - (p.mode === "sleep" ? 4 : 4.3);
     return H;
@@ -1009,8 +1011,6 @@
   function bunnyFace(g, p, H, pal) {
     if (H.front) {
       if (p.hat) {
-        for (const [d, y] of [[0, 15], [0, 16], [0, 17], [-1, 18], [-1, 19], [-1, 20], [-1, 21]]) { px(g, 8 + d, y, pal.pink); px(g, 23 - d, y, pal.pink); }
-        for (const [d, y] of [[1, 12], [1, 13], [1, 14], [1, 15], [0, 16], [0, 17], [0, 18], [0, 19]]) { px(g, 10 + d, y, "#b7a2ae"); px(g, 21 - d, y, "#b7a2ae"); }
       }
       else for (const y of [5, 6, 7, 8]) { px(g, 12, y, pal.pink); px(g, 19, y, pal.pink); }
       eyes(g, 12, 13, p.eyes, pal); eyes(g, 18, 13, p.eyes, pal);
@@ -1019,16 +1019,13 @@
       return;
     }
     const sleeping = p.mode === "sleep";
-    if (H.lop != null) { // the hanging ear: a soft edge so it stands out from the fur, pink inside
-      const f = H.lop;
-      for (const [dx, dy] of [[-1.2, -1], [-1.4, 0], [-1.6, 1], [-1.8, 2], [-2, 3], [-2.2, 4], [-2.4, 5], [-3.6, 6.6], [-4.6, 6.6], [-6.2, 5], [-6, 4], [-5.8, 3]]) px(g, H.x + dx - (dy > 2 ? f : 0), H.y + dy, "#b7a2ae");
-      for (const [dx, dy] of [[-3.4, 1], [-3.7, 2], [-4, 3], [-4.2, 4]]) px(g, H.x + dx - (dy > 2 ? f : 0), H.y + dy, pal.pink);
+    if (H.lop != null) for (const [r, a, w] of LOP) { // a soft line where the ear lies on the head and neck
+      const x = H.x + a - (r > 1 ? H.lop : 0);
+      if (r > -3) px(g, x + w, H.y + r, "#a48d9c");
+      if (r === 5) for (let i = 0; i < w; i++) px(g, x + i, H.y + 6, "#a48d9c");
     }
     if (sleeping && !p.hat) { for (let x = 13; x < 20; x++) px(g, x, 24, "#b7a2ae"); for (const x of [14, 15, 16, 17]) px(g, x, 23, pal.pink); }
-    if (!sleeping && !p.hat && p.mode !== "crouch") {
-      if (p.mode === "air" || (p.mode === "walk" && (p.phase === 1 || p.phase === 2))) for (const [dx, dy] of [[-4, -9], [-3, -8], [-2, -7], [-1, -6]]) px(g, H.x + dx, H.y + dy, pal.pink);
-      else for (const dy of [-9, -8, -7, -6]) px(g, H.x, H.y + dy, pal.pink);
-    }
+    for (const [x, y] of H.pink || []) px(g, x, y, pal.pink); // (inside the ear)
     eyes(g, H.x + 1, H.y - 1.5 + (sleeping ? 0.5 : 0), sleeping ? "closed" : p.eyes, pal);
     px(g, H.x + 4.4, H.y + 0.6, pal.nose);
     if (!sleeping) px(g, H.x + 1.6, H.y + 1.6, pal.blush);

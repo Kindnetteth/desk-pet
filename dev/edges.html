@@ -1,0 +1,17 @@
+<!doctype html><meta charset="utf-8"><title>Edges (dev)</title>
+<!-- Dev tool: animals in every pose, with the ones whose drawing runs into the edge of the picture (cut off?) listed. ?pet=dragon&px=120 -->
+<style>body{margin:6px;background:#8fa8a8;font:12px monospace}#o{display:flex;flex-wrap:wrap;gap:3px}canvas{image-rendering:pixelated;background:#cfd8dc}</style><pre id="t"></pre><div id="o"></div>
+<script>document.write('<script src="../src/pixel.js?t=' + Date.now() + '"><\/script>');</script>
+<script>
+const q = new URLSearchParams(location.search), px = +(q.get("px") || 120), out = [];
+for (const id of q.get("pet") ? q.get("pet").split(",") : Object.keys(PETS).filter((k) => !PETS[k].person)) for (const m of ["front", "stand", "sit", "walk", "run", "crouch", "air", "sleep", "dangle", "shake", "peek"]) for (let ph = 0; ph < (/walk|run/.test(m) ? 4 : 1); ph++) for (const tail of [0, 1]) {
+  let c; try { c = PixelPet.render(id, { mode: m, phase: ph, tail, eyes: "open" }); } catch (e) { continue; }
+  const n = c.width, d = c.getContext("2d").getImageData(0, 0, n, n).data, on = (x, y) => d[(y * n + x) * 4 + 3] > 0; let L = 0, R = 0, T = 0;
+  for (let i = 0; i < n; i++) { L += on(0, i); R += on(n - 1, i); T += on(i, 0); }
+  // a finished edge has a dark outline; colour right at the border means the rest is missing
+  const cut = (x, y) => { const i = (y * n + x) * 4; return d[i + 3] > 0 && d[i] + d[i + 1] + d[i + 2] > 260; }; let C = 0; for (let i = 0; i < n; i++) C += cut(0, i) + cut(n - 1, i) + cut(i, 0);
+  if (C || L > 3 || R > 3 || T > 3) out.push(`${id} ${m}${ph} tail${tail}: left ${L} right ${R} top ${T} cut ${C}`);
+  if (q.get("pet")) { const v = document.createElement("canvas"); v.width = v.height = n; v.getContext("2d").drawImage(c, 0, 0); v.style.width = v.style.height = px + "px"; v.title = m + ph + " " + tail; document.getElementById("o").append(v); }
+}
+document.getElementById("t").textContent = out.join("\n") || "none cut off";
+</script>

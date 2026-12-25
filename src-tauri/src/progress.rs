@@ -2,6 +2,7 @@
 //! Stored in progress.json next to your settings. Nothing leaves your computer.
 
 use chrono::{Duration as CDuration, Local, Timelike};
+use crate::hobbies;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -81,22 +82,22 @@ pub const ACHIEVEMENTS: &[Ach] = &[
     },
     Ach {
         id: "design_5h",
-        name: "Thumbnail wizard",
-        desc: "Design for 5 hours",
+        name: "Color wizard",
+        desc: "Make art or designs for 5 hours",
         icon: "",
         xp: 100,
     },
     Ach {
         id: "night_owl",
         name: "Night owl",
-        desc: "Be busy between 1 and 4 am",
+        desc: "Be up after 11 at night",
         icon: "",
         xp: 40,
     },
     Ach {
         id: "early_bird",
         name: "Early bird",
-        desc: "Be busy before 7 am",
+        desc: "Be up before 8 in the morning",
         icon: "",
         xp: 40,
     },
@@ -137,8 +138,8 @@ pub const ACHIEVEMENTS: &[Ach] = &[
     },
     Ach {
         id: "ai_1",
-        name: "Big brain",
-        desc: "Get an AI recap",
+        name: "Looking back",
+        desc: "Look back at your week",
         icon: "",
         xp: 20,
     },
@@ -229,7 +230,7 @@ pub const ACHIEVEMENTS: &[Ach] = &[
     Ach {
         id: "design_25h",
         name: "Pixel perfect",
-        desc: "Design for 25 hours",
+        desc: "Make art or designs for 25 hours",
         icon: "",
         xp: 300,
     },
@@ -348,7 +349,18 @@ pub enum Need {
     BondPets(u32, u32),
     /// level 20 and a pet at bond level 10
     Legend,
+    /// this many things finished, or this many good days at your hobbies
+    Done(u64, u64),
+    /// this many hours on your hobbies
+    Hours(u64),
 }
+
+/// A good day: half an hour of something you're into.
+const GOOD_DAY: u64 = 30 * 60;
+/// The "finish something" badges, for people whose hobbies don't leave a file behind:
+/// (badge, finished things, or good days, its name then)
+const DONE: [(&str, u64, u64, &str); 4] =
+    [("export_1", 1, 1, "Good start"), ("export_10", 10, 7, "Good week"), ("export_50", 50, 40, "Good habit"), ("export_250", 250, 150, "Part of who you are")];
 
 /// Extra pets you can unlock (pet id, what it takes, secret?). Starter pets aren't listed.
 pub const PET_UNLOCKS: &[(&str, Need, bool)] = &[
@@ -362,8 +374,8 @@ pub const PET_UNLOCKS: &[(&str, Need, bool)] = &[
     ("ghost", Need::Ach("night_owl"), false),
     ("bear", Need::Count("focus", 5, "focus sessions"), false),
     ("nova", Need::Count("focus", 10, "focus sessions"), false),
-    ("rook", Need::Count("exports", 10, "things you finished"), false),
-    ("byte", Need::Count("sec_coding", 10 * 3600, "hours of coding / game dev"), false),
+    ("rook", Need::Done(10, 7), false),
+    ("byte", Need::Ach("code_10h"), false),
     ("capybara", Need::Level(8), false),
     ("koala", Need::Streak(7), false),
     ("panda", Need::Level(12), false),
@@ -371,11 +383,11 @@ pub const PET_UNLOCKS: &[(&str, Need, bool)] = &[
     ("shiro", Need::Level(16), false),
     ("raiden", Need::Level(18), false),
     ("sheep", Need::Count("focus", 15, "focus sessions"), false),
-    ("raccoon", Need::Count("exports", 25, "things you finished"), false),
+    ("raccoon", Need::Done(25, 20), false),
     ("pig", Need::Count("pets", 500, "pets"), false),
     ("axolotl", Need::Bond(5), false),
     ("lune", Need::Count("sec_total", 30 * 3600, "hours with Desk Pet"), false),
-    ("robot", Need::Count("sec_coding", 40 * 3600, "hours of coding / game dev"), false),
+    ("robot", Need::Hours(40), false),
     ("owl", Need::Count("sec_total", 100 * 3600, "hours with Desk Pet"), false),
     ("slime", Need::BondPets(3, 3), true),
     ("unicorn", Need::Legend, false),
@@ -419,6 +431,10 @@ pub struct Progress {
     pub active: String,
     /// achievement id → the day you earned it ("2026-11-04")
     pub earned: BTreeMap<String, String>,
+    /// what a badge was called when you earned it, if it followed your hobbies: (name, what you did)
+    pub earned_as: BTreeMap<String, (String, String)>,
+    /// time on your hobbies today
+    pub hobby_today: u64,
 }
 
 #[derive(Serialize, Clone)]
@@ -521,7 +537,10 @@ pub struct ProgressStore {
     dir: PathBuf,
     dirty: bool,
     last_save: Instant,
+    /// seconds not yet turned into XP
     sec_acc: u64,
+    /// what you're into (from the settings)
+    hobbies: Vec<&'static str>,
 }
 
 fn today() -> String {
@@ -537,6 +556,7 @@ impl ProgressStore {
             dirty: true,
             last_save: Instant::now(),
             sec_acc: 0,
+            hobbies: vec![],
         };
         // keep pets unlocked under the old (easier) rules
         if st.p.pets.is_empty() {
@@ -586,7 +606,67 @@ impl ProgressStore {
         level_info(self.p.xp).0
     }
 
+    pub fn set_hobbies(&mut self, picked: &[String]) {
+        self.hobbies = hobbies::known(picked);
+    }
+    /// Someone from before the question existed: what they've clearly been doing, most first.
+    pub fn guess_hobbies(&self) -> Vec<String> {
+        let mut l: Vec<(u64, &str)> = [("videos", "sec_editing"), ("music", "sec_music"), ("art", "sec_design"), ("code", "sec_coding"), ("games", "sec_gaming")]
+            .iter()
+            .map(|(h, k)| (self.c(k), *h))
+            .filter(|(s, _)| *s >= 3600)
+            .collect();
+        l.sort_by(|a, b| b.0.cmp(&a.0));
+        l.into_iter().map(|(_, h)| h.to_string()).collect()
+    }
+    /// Time spent on these kinds of things (none named: all of it).
+    fn secs_on(&self, cats: &[&str]) -> u64 {
+        if cats.is_empty() {
+            self.c("sec_total")
+        } else {
+            cats.iter().map(|c| self.c(&format!("sec_{c}"))).sum()
+        }
+    }
+    /// (by good days?, have, need): whichever way you're closer; a tie goes to what fits your hobbies
+    fn done(&self, things: u64, days: u64) -> (bool, u64, u64) {
+        let (a, b) = (self.c("exports").min(things), self.c("good_days").min(days));
+        let (ra, rb) = (a * days, b * things);
+        if rb > ra || (rb == ra && !hobbies::makes_files(&self.hobbies)) {
+            (true, b, days)
+        } else {
+            (false, a, things)
+        }
+    }
+    fn good_days_text(&self, days: u64) -> String {
+        let what = if self.hobbies.is_empty() { "with Desk Pet" } else { "on your hobbies" };
+        if days == 1 {
+            format!("Spend 30 minutes {what} in a day")
+        } else {
+            format!("Spend 30 minutes {what} on {days} different days")
+        }
+    }
+    /// What a badge is called and asks for: its own words, or the ones that fit your hobbies.
+    fn words(&self, a: &Ach) -> (String, String) {
+        if let Some(w) = self.p.earned_as.get(a.id) {
+            return w.clone();
+        }
+        let own = (a.name.to_string(), a.desc.to_string());
+        if self.p.unlocked.iter().any(|u| u == a.id) || self.met_as_made(a.id) {
+            return own;
+        }
+        if let Some((_, things, days, name)) = DONE.iter().find(|d| d.0 == a.id) {
+            return if self.done(*things, *days).0 { (name.to_string(), self.good_days_text(*days)) } else { own };
+        }
+        hobbies::goal(a.id, &self.hobbies).map_or(own, |g| (g.name, g.desc))
+    }
+
     fn met(&self, id: &str) -> bool {
+        self.met_as_made(id)
+            || DONE.iter().any(|d| d.0 == id && self.c("good_days") >= d.2)
+            || hobbies::goal(id, &self.hobbies).map_or(false, |g| self.secs_on(&g.cats) >= g.secs)
+    }
+
+    fn met_as_made(&self, id: &str) -> bool {
         let c = |k: &str| self.c(k);
         match id {
             "hello" => true,
@@ -606,7 +686,7 @@ impl ProgressStore {
             "streak_30" => self.p.best_streak >= 30,
             "focus_1" => c("focus") >= 1,
             "focus_10" => c("focus") >= 10,
-            "ai_1" => c("ai") >= 1,
+            "ai_1" => c("ai") + c("week") >= 1,
             "surfer" => c("ride") >= 1,
             "climber" => c("climb") >= 1,
             "play_10" => c("play") >= 10,
@@ -632,6 +712,13 @@ impl ProgressStore {
 
     /// (have, need) toward an achievement, for its progress bar.
     fn ach_meter(&self, id: &str) -> (u64, u64) {
+        if let Some((_, things, days, _)) = DONE.iter().find(|d| d.0 == id) {
+            let (_, have, need) = self.done(*things, *days);
+            return (have, need);
+        }
+        if let Some(g) = hobbies::goal(id, &self.hobbies) {
+            return (self.secs_on(&g.cats).min(g.secs), g.secs);
+        }
         let c = |k: &str| self.c(k);
         let (have, need) = match id {
             "hello" => (1, 1),
@@ -651,7 +738,7 @@ impl ProgressStore {
             "streak_30" => (self.p.best_streak as u64, 30),
             "focus_1" => (c("focus"), 1),
             "focus_10" => (c("focus"), 10),
-            "ai_1" => (c("ai"), 1),
+            "ai_1" => (c("ai") + c("week"), 1),
             "surfer" => (c("ride"), 1),
             "climber" => (c("climb"), 1),
             "play_10" => (c("play"), 10),
@@ -687,7 +774,19 @@ impl ProgressStore {
     fn need_progress(&self, n: &Need) -> (u64, u64) {
         match n {
             Need::Level(l) => (self.level() as u64, *l as u64),
-            Need::Ach(a) => (self.p.unlocked.iter().any(|u| u == a) as u64, 1),
+            Need::Ach(a) => {
+                let (have, need) = self.ach_meter(a);
+                // (earned is earned; and until it is, never quite full)
+                (if self.p.unlocked.iter().any(|u| u == a) { need } else { have.min(need - 1) }, need)
+            }
+            Need::Done(things, days) => {
+                let (_, have, need) = self.done(*things, *days);
+                (have, need)
+            }
+            Need::Hours(h) => {
+                let (cats, h) = (hobbies::cats(&self.hobbies), if self.hobbies.is_empty() { h * 2 } else { *h });
+                (self.secs_on(&cats).max(self.c("sec_coding")), h * 3600)
+            }
             Need::Count(k, t, _) => (self.c(k), *t),
             Need::Streak(d) => (self.p.best_streak as u64, *d as u64),
             Need::Bond(l) => (self.best_bond() as u64, *l as u64),
@@ -703,13 +802,26 @@ impl ProgressStore {
         }
     }
 
-    fn how(n: &Need) -> String {
+    fn how(&self, n: &Need) -> String {
         match n {
             Need::Level(l) => format!("Reach level {l}"),
             Need::Ach(a) => {
-                let name = ACHIEVEMENTS.iter().find(|x| x.id == *a).map(|x| x.name).unwrap_or("");
-                let desc = ACHIEVEMENTS.iter().find(|x| x.id == *a).map(|x| x.desc).unwrap_or("");
-                format!("Earn “{name}” ({})", desc.to_lowercase())
+                let (name, desc) = ACHIEVEMENTS.iter().find(|x| x.id == *a).map(|x| self.words(x)).unwrap_or_default();
+                format!("Earn “{name}” ({}{})", desc[..1].to_lowercase(), &desc[1..])
+            }
+            Need::Done(things, days) => {
+                if self.done(*things, *days).0 {
+                    self.good_days_text(*days)
+                } else {
+                    format!("{things} things you finished")
+                }
+            }
+            Need::Hours(h) => {
+                if self.hobbies.is_empty() {
+                    format!("{} hours with Desk Pet", h * 2)
+                } else {
+                    format!("{h} hours on your hobbies")
+                }
             }
             Need::Count(k, t, what) => {
                 let t = if k.starts_with("sec_") { t / 3600 } else { *t };
@@ -796,17 +908,21 @@ impl ProgressStore {
             let mut new_xp = 0;
             for a in ACHIEVEMENTS {
                 if !self.p.unlocked.iter().any(|u| u == a.id) && self.met(a.id) {
+                    let words = self.words(a);
                     self.p.unlocked.push(a.id.to_string());
                     self.p.earned.insert(a.id.to_string(), today());
                     self.dirty = true;
                     new_xp += a.xp;
                     out.push(Notice {
                         kind: "achievement".into(),
-                        title: a.name.into(),
-                        desc: a.desc.into(),
+                        title: words.0.clone(),
+                        desc: words.1.clone(),
                         icon: a.icon.into(),
                         pet: String::new(),
                     });
+                    if words.0 != a.name {
+                        self.p.earned_as.insert(a.id.to_string(), words);
+                    }
                 }
             }
             self.gain(new_xp, out);
@@ -852,6 +968,7 @@ impl ProgressStore {
         }
         self.p.today = t;
         self.p.pets_today = 0;
+        self.p.hobby_today = 0;
         self.dirty = true;
         self.gain(20, out); // daily hello bonus
     }
@@ -861,34 +978,36 @@ impl ProgressStore {
         let mut out = vec![];
         self.roll_day(&mut out);
         self.bump("sec_total", secs);
-        let earns = matches!(
-            category,
-            "editing" | "music" | "design" | "coding" | "gaming"
-        );
-        if earns {
-            self.bump(&format!("sec_{category}"), secs);
+        self.bump(&format!("sec_{category}"), secs);
+        let anything = self.hobbies.is_empty();
+        let mine = anything || hobbies::cats(&self.hobbies).contains(&category);
+        if mine {
+            let before = self.p.hobby_today;
+            self.p.hobby_today += secs;
+            if before < GOOD_DAY && self.p.hobby_today >= GOOD_DAY {
+                self.bump("good_days", 1);
+            }
         }
         let h = Local::now().hour();
-        if (1..4).contains(&h) {
+        if h >= 23 || h < 4 {
             self.bump("night", 1);
         }
-        if (4..7).contains(&h) {
+        if (4..8).contains(&h) {
             self.bump("early", 1);
         }
-        // Watching a movie, listening to music or browsing is rest: it counts as
-        // time with the pet, but it doesn't level you up like work does.
-        if earns {
-            self.sec_acc += secs;
-            let mut xp = 0;
-            while self.sec_acc >= 60 {
-                self.sec_acc -= 60;
-                xp += 1;
-                if matches!(category, "editing" | "music" | "design" | "coding") {
-                    xp += 1; // creative minutes count double
-                }
-            }
-            self.gain(xp, &mut out);
-        }
+        // XP a minute. What you're into counts double (sitting back with a show: once), and so does
+        // making things. Anything else is just being around, unless you didn't pick any hobbies.
+        let rate = match category {
+            "editing" | "music" | "design" | "coding" => 2,
+            "watching" | "listening" => (mine) as u64,
+            _ if mine && !anything => 2,
+            "gaming" | "writing" | "office" | "learning" | "reading" => 1,
+            _ => anything as u64,
+        };
+        self.sec_acc += secs * rate;
+        let xp = self.sec_acc / 60;
+        self.sec_acc %= 60;
+        self.gain(xp, &mut out);
         self.check(&mut out);
         self.maybe_save();
         out
@@ -909,6 +1028,11 @@ impl ProgressStore {
             "export" => {
                 self.bump("exports", 1);
                 self.gain(40, &mut out);
+            }
+            "week" => {
+                if self.c("week") == 0 {
+                    self.bump("week", 1);
+                }
             }
             "focus" => {
                 self.bump("focus", 1);
@@ -954,10 +1078,11 @@ impl ProgressStore {
                     let unlocked = self.p.unlocked.iter().any(|u| u == a.id);
                     let (have, need) = self.ach_meter(a.id);
                     let (tier, art, secret) = ach_style(a.id);
+                    let (name, desc) = self.words(a);
                     AchView {
                         id: a.id.into(),
-                        name: a.name.into(),
-                        desc: a.desc.into(),
+                        name,
+                        desc,
                         icon: a.icon.into(),
                         unlocked,
                         tier: tier.into(),
@@ -978,7 +1103,7 @@ impl ProgressStore {
                     PetLock {
                         id: (*id).into(),
                         unlocked: self.pet_unlocked(id),
-                        how: Self::how(n),
+                        how: self.how(n),
                         have: have.min(need),
                         need,
                         secret: *secret,
@@ -1033,6 +1158,101 @@ mod tests {
         let p = ProgressStore::load(&dir);
         for a in ACHIEVEMENTS {
             assert!(p.ach_meter(a.id).1 > 0, "{} has no goal", a.id);
+        }
+    }
+
+    fn fresh(name: &str, picked: &[&str]) -> ProgressStore {
+        let dir = std::env::temp_dir().join(format!("deskpet-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut p = ProgressStore::load(&dir);
+        p.set_hobbies(&picked.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        p.set_active("cat");
+        p
+    }
+
+    /// Whatever you're into, even one hobby or none, and never finishing a single file:
+    /// every badge and every pet can be earned.
+    #[test]
+    fn every_hobby_unlocks_everything() {
+        let mut people: Vec<Vec<&str>> = hobbies::HOBBIES.iter().map(|h| vec![h.0]).collect();
+        people.push(vec![]);
+        people.push(hobbies::HOBBIES.iter().map(|h| h.0).collect());
+        people.push(vec!["writing", "school", "work", "reading", "shows"]);
+        for (n, who) in people.iter().enumerate() {
+            let mut p = fresh(&format!("all{n}"), who);
+            let does: Vec<&str> = if who.is_empty() { vec!["browsing"] } else { hobbies::cats(&hobbies::known(&who.iter().map(|s| s.to_string()).collect::<Vec<_>>())) };
+            // half a year of it, an hour or two of each a day
+            for day in 0..200 {
+                p.p.today = String::new();
+                p.p.active_days = vec![(Local::now().date_naive() - CDuration::days(1)).format("%Y-%m-%d").to_string()];
+                p.roll_day(&mut vec![]);
+                p.last_save = Instant::now();
+                for c in &does {
+                    p.tick_active(c, 5400);
+                }
+                // (what events count, without saving to disk each time)
+                for k in ["pets", "pets", "pets", "focus", "visits", "play", "week", "ride", "climb", "throw", "dizzy", "hat"] {
+                    p.bump(k, 1);
+                }
+                p.gain(50, &mut vec![]);
+                p.set_active(ALL_PETS[day % 4]);
+            }
+            p.bump("night", 1);
+            p.bump("early", 1);
+            p.p.bond.insert("cat".into(), 5000);
+            p.check(&mut vec![]);
+            let snap = p.snapshot();
+            let left: Vec<_> = snap.achievements.iter().filter(|a| !a.unlocked).map(|a| (&a.name, a.have, a.need)).collect();
+            assert!(left.is_empty(), "{who:?} can't earn {left:?}");
+            let left: Vec<_> = snap.pets.iter().filter(|a| !a.unlocked).map(|a| (&a.id, &a.how, a.have, a.need)).collect();
+            assert!(left.is_empty(), "{who:?} (level {}) can't get {left:?}", snap.level);
+        }
+    }
+
+    /// No two goals with the same name, and nobody is asked for something they don't do.
+    #[test]
+    fn goals_fit_the_person() {
+        for h in hobbies::HOBBIES {
+            let p = fresh(&format!("fit-{}", h.0), &[h.0]);
+            let s = p.snapshot();
+            let mut names: Vec<_> = s.achievements.iter().map(|a| a.name.clone()).collect();
+            names.sort();
+            let n = names.len();
+            names.dedup();
+            assert_eq!(n, names.len(), "{}: two badges share a name", h.0);
+            for (other, words) in [("videos", "Edit video"), ("music", "Make music"), ("code", "Code or"), ("art", "Make art")] {
+                if other != h.0 {
+                    assert!(!s.achievements.iter().any(|a| a.desc.starts_with(words)), "{} is asked to: {words}", h.0);
+                }
+            }
+        }
+        let p = fresh("writer", &["writing"]);
+        let s = p.snapshot();
+        let say = |id: &str| s.achievements.iter().find(|a| a.id == id).map(|a| format!("{}: {}", a.name, a.desc)).unwrap();
+        assert_eq!(say("edit_10h"), "Wordsmith: Write for 10 hours");
+        assert_eq!(say("export_10"), "Good week: Spend 30 minutes on your hobbies on 7 different days");
+        assert_eq!(s.pets.iter().find(|x| x.id == "byte").unwrap().how, "Earn “In the zone” (write for 20 hours)");
+    }
+
+    /// Changing your hobbies never takes anything away, or renames what you've earned.
+    #[test]
+    fn changing_hobbies_keeps_what_you_earned() {
+        let mut p = fresh("switch", &["writing"]);
+        p.tick_active("writing", 11 * 3600);
+        p.set_hobbies(&["videos".into()]);
+        p.tick_active("editing", 60);
+        let s = p.snapshot();
+        let a = s.achievements.iter().find(|a| a.id == "edit_10h").unwrap();
+        assert!(a.unlocked && a.name == "Wordsmith");
+        assert!(!s.achievements.iter().find(|a| a.id == "edit_50h").unwrap().unlocked);
+    }
+
+    #[test]
+    fn makers_keep_their_goals() {
+        let p = fresh("maker", &["videos", "music", "art", "code", "games"]);
+        for (a, v) in ACHIEVEMENTS.iter().zip(p.snapshot().achievements) {
+            assert_eq!((a.name, a.desc), (v.name.as_str(), v.desc.as_str()));
         }
     }
 }

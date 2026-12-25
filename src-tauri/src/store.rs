@@ -72,6 +72,8 @@ pub struct Settings {
     /// system | light | dark
     pub theme: String,
     pub celebrate_exports: bool,
+    /// New downloads, screenshots and exports show up in the pet's paws.
+    pub hand_files: bool,
     /// Look for finished exports in all your folders + external drives.
     pub watch_everywhere: bool,
     /// Extra folders to watch (e.g. a NAS). Files here count if you used a matching
@@ -135,6 +137,10 @@ pub struct Settings {
     pub backup: bool,
     /// fetch new versions by itself
     pub auto_update: bool,
+    /// what you're into (ids from hobbies.rs): goals and unlocks follow it. Empty = a bit of everything
+    pub hobbies: Vec<String>,
+    /// you've answered (or skipped) the question
+    pub hobbies_asked: bool,
 }
 
 impl Default for Settings {
@@ -148,6 +154,7 @@ impl Default for Settings {
             size: "m".into(),
             theme: "system".into(),
             celebrate_exports: true,
+            hand_files: true,
             watch_everywhere: true,
             watch_folders: vec![],
             anthropic_api_key: String::new(),
@@ -179,6 +186,8 @@ impl Default for Settings {
             tray_extras: vec![],
             backup: false,
             auto_update: true,
+            hobbies: vec![],
+            hobbies_asked: false,
         }
     }
 }

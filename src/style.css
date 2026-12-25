@@ -28,6 +28,9 @@
   --listening: #2fc4c4;
   --watching: #ff7a59;
   --reading: #8fb573;
+  --writing: #4f63d2;
+  --office: #a9744f;
+  --learning: #d64545;
   --other: #c9bfa8;
 }
 @media (prefers-color-scheme: dark) {
@@ -340,3 +343,27 @@ img, canvas, .pixelated { image-rendering: pixelated; }
 .story { display: block; width: 100%; border-radius: 12px; box-shadow: 0 0 0 1px var(--edge); }
 .storybtn { display: flex; align-items: center; justify-content: center; gap: 7px; width: 100%; height: 34px; margin-top: 10px; border: 0; border-radius: 10px; background: var(--soft); color: var(--ink); font: 650 13px/1 var(--text-font); cursor: pointer; }
 .storybtn:hover, .storybtn.hover { background: var(--chip-hover); }
+
+/* what you're into: a small grid of choices */
+.hobs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.hob { display: flex; align-items: center; gap: 7px; height: 36px; padding: 0 8px; border: 0; border-radius: 11px; background: var(--soft); color: var(--ink); font: 600 13px/1 var(--text-font); text-align: left; white-space: nowrap; cursor: pointer; box-shadow: inset 0 0 0 1.5px transparent; transition: background .12s, box-shadow .12s; }
+.hob img { width: 21px; height: 21px; image-rendering: pixelated; flex: none; }
+.hob.is-hover { background: var(--chip-hover); }
+.hob.on { box-shadow: inset 0 0 0 2px var(--chip-on); }
+.hobq { margin-bottom: 10px; } .hobq .note { margin-top: 4px; }
+
+/* ---------- what the pet is holding (hands.js): a little file on the pet's own pixel grid */
+#paws { position: absolute; left: 65.6%; top: 62.5%; width: 34.4%; height: 37.5%; cursor: grab; z-index: 4; }
+#paws.hidden { display: none; }
+.fl #paws { left: 0; }
+#paws canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+#paws:hover { translate: 0 -3px; }
+#paws.got { animation: got .32s cubic-bezier(.2, 1.4, .4, 1) 1; }
+@keyframes got { from { transform: translateY(-14px) scale(.6); opacity: 0; } }
+.reach #pet-host { scale: 1.05 1.06; transition: scale .14s ease-out; }
+.filechip.pull { cursor: grab; }
+.filechip.pull:hover { filter: brightness(.97); }
+.heldlist { max-height: 210px; overflow-y: auto; }
+.heldlist .filechip .ic canvas { display: block; width: 22px; height: 24px; image-rendering: pixelated; }
+.heldlist .filechip button { all: unset; cursor: pointer; padding: 4px; margin: -4px; opacity: .45; }
+.heldlist .filechip button:hover { opacity: 1; }

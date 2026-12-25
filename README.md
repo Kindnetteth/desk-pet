@@ -16,6 +16,13 @@ Click your pet and it tells you.
 
 <p align="center"><img src="docs/activity.png" alt="The Activity page" width="620"></p>
 
+## It hands you things
+
+A download just finished, or you took a screenshot? It shows up in your pet's paws. Drag it straight into an email, a chat or a folder, no hunting for it.
+
+- **It holds files too.** Drop anything on your pet, switch windows, and take it back when you need it. Your files stay where they are.
+- **No popups.** If you don't need the file, it puts it away by itself.
+
 ## A week worth sharing
 
 Turn your week into a picture, then copy it straight into a chat.
@@ -26,7 +33,7 @@ Turn your week into a picture, then copy it straight into a chat.
 
 <p align="center"><img src="docs/pets.png" alt="All 36 pets" width="100%"></p>
 
-You start with eight and unlock the rest just by using your computer.
+You start with eight and unlock the rest just by using your computer. Tell it what you're into, like writing, school, work, music or games, and the goals fit you.
 
 - **They act like themselves.** Kaze runs like a ninja, bunnies hop, cats turn their back on you.
 - **They have friends.** Now and then another pet drops by to chat, race or nap, and they remember each other.
@@ -44,6 +51,7 @@ You start with eight and unlock the rest just by using your computer.
 ## Private by default
 
 - **Your notes stay on your Mac.** There's no account and no tracking.
+- **It never opens your files.** To hand you a new download or screenshot, it only looks at the file's name, size and date.
 - **It never records your screen.** macOS calls the permission "Screen Recording", but Desk Pet only uses it to read window titles, so it knows which project is open. It works without it too, just per app.
 - **Browser and chat window titles are never saved**, only the app's name.
 - **Three things can use the internet:** looking for updates (it asks GitHub for the newest version), an iCloud backup if you turn it on, and AI recaps if you add your own Claude key and click for one. You can switch updates off.

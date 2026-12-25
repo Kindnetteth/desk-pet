@@ -99,6 +99,7 @@ mod mac {
         static kCGWindowOwnerName: Ref;
         static kCGWindowAlpha: Ref;
         static kCGWindowName: Ref;
+        static kCGWindowIsOnscreen: Ref;
     }
 
     #[link(name = "IOKit", kind = "framework")]
@@ -259,26 +260,41 @@ mod mac {
 
     /// Apps (Electron, Chrome, Claude...) sometimes keep invisible "windows" on
     /// screen. With Accessibility allowed we only keep windows the app really has.
-    fn keep_real(list: &[Raw]) -> Vec<bool> {
+    /// Returns (keep it, not sure about it) for each window.
+    fn keep_real(list: &[Raw]) -> (Vec<bool>, Vec<bool>) {
         let mut keep = vec![true; list.len()];
+        let mut unsure = vec![false; list.len()];
         if !ax_trusted() {
-            return keep;
+            return (keep, unsure);
         }
-        let Ok(mut guard) = REAL.lock() else { return keep };
+        let Ok(mut guard) = REAL.lock() else { return (keep, unsure) };
         let cache = guard.get_or_insert_with(HashMap::new);
-        cache.retain(|_, (t, _)| t.elapsed() < Duration::from_secs(8));
+        // (old answers stay until the window is gone, for when its app is too busy to reply)
+        cache.retain(|id, _| list.iter().any(|w| w.id == *id));
         let mut frames: HashMap<i64, Option<Vec<CGRect>>> = HashMap::new();
         for (i, w) in list.iter().enumerate() {
             if w.layer != 0 {
                 continue;
             }
-            if let Some((_, real)) = cache.get(&w.id) {
-                keep[i] = *real;
-                continue;
+            let before = cache.get(&w.id).copied();
+            if let Some((at, real)) = before {
+                // a "no" is asked again soon: windows that are just opening don't match yet
+                if at.elapsed() < Duration::from_millis(if real { 8000 } else { 1500 }) {
+                    keep[i] = real;
+                    continue;
+                }
             }
             let f = frames.entry(w.pid).or_insert_with(|| unsafe { ax_frames(w.pid) });
             let real = match f {
-                None => true, // app didn't answer: give it the benefit of the doubt
+                // app didn't answer: what it said last time. Never seen it answer?
+                // Then it may be invisible, so the pet doesn't stand on it.
+                None => match before {
+                    Some((_, real)) => real,
+                    None => {
+                        unsure[i] = true;
+                        continue;
+                    }
+                },
                 Some(v) => v.iter().any(|r| {
                     (r.o.x - w.r.o.x).abs() <= 4.0
                         && (r.o.y - w.r.o.y).abs() <= 4.0
@@ -289,7 +305,7 @@ mod mac {
             cache.insert(w.id, (Instant::now(), real));
             keep[i] = real;
         }
-        keep
+        (keep, unsure)
     }
 
     /// Windows on the current Space, front to back: normal windows the pet can
@@ -309,21 +325,60 @@ mod mac {
                     && !SKIP_OWNERS.contains(&w.owner.as_str())
             })
             .collect();
-        let keep = keep_real(&list);
+        let asked = Instant::now();
+        let (keep, unsure) = keep_real(&list);
+        // asking slow apps takes a moment, and windows may have moved or gone meanwhile
+        let now: Option<HashMap<i64, CGRect>> = (asked.elapsed() > Duration::from_millis(12))
+            .then(|| raw_list().into_iter().map(|w| (w.id, w.r)).collect());
         list.into_iter()
-            .zip(keep)
-            .filter(|(_, k)| *k)
-            .map(|(w, _)| Win {
+            .zip(keep.into_iter().zip(unsure))
+            .filter(|(_, (k, _))| *k)
+            .filter_map(|(mut w, (_, unsure))| {
+                if let Some(now) = &now {
+                    w.r = *now.get(&w.id)?;
+                }
+                Some((w, unsure))
+            })
+            .map(|(w, unsure)| Win {
                 id: w.id,
                 pid: w.pid,
                 x: w.r.o.x,
                 y: w.r.o.y,
                 w: w.r.s.w,
                 h: w.r.s.h,
-                stand: w.layer == 0 && w.r.s.w >= 80.0 && w.r.s.h >= 60.0,
+                // (fading out = closing)
+                stand: w.layer == 0 && !unsure && w.alpha > 0.5 && w.r.s.w >= 80.0 && w.r.s.h >= 60.0,
                 app: w.owner,
             })
             .collect()
+    }
+
+    /// Where one window is right now. None = closed, minimized, hidden or on another
+    /// Space. Cheap enough to ask many times a second.
+    pub fn window_at(id: i64) -> Option<(f64, f64, f64, f64)> {
+        const INCLUDING_WINDOW: u32 = 8;
+        unsafe {
+            let arr = CGWindowListCopyWindowInfo(INCLUDING_WINDOW, id as u32);
+            if arr.is_null() {
+                return None;
+            }
+            let mut out = None;
+            if CFArrayGetCount(arr) > 0 {
+                let d = CFArrayGetValueAtIndex(arr, 0);
+                let on = CFDictionaryGetValue(d, kCGWindowIsOnscreen);
+                let b = CFDictionaryGetValue(d, kCGWindowBounds);
+                let mut r = CGRect::default();
+                if on == kCFBooleanTrue
+                    && !b.is_null()
+                    && num_f64(d, kCGWindowAlpha).unwrap_or(1.0) > 0.5
+                    && CGRectMakeWithDictionaryRepresentation(b, &mut r)
+                {
+                    out = Some((r.o.x, r.o.y, r.s.w, r.s.h));
+                }
+            }
+            CFRelease(arr);
+            out
+        }
     }
 
     pub fn ax_trusted() -> bool {
@@ -577,7 +632,7 @@ mod mac {
 }
 
 #[cfg(target_os = "macos")]
-pub use mac::{ax_request, ax_trusted, dock_rect, front_fullscreen, keeps_display_awake, screen_captured, windows};
+pub use mac::{ax_request, ax_trusted, dock_rect, front_fullscreen, keeps_display_awake, screen_captured, window_at, windows};
 #[cfg(not(target_os = "macos"))]
 pub fn screen_captured() -> Option<&'static str> {
     None

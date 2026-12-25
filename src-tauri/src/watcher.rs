@@ -50,7 +50,7 @@ const BURST_SPAN: Duration = Duration::from_secs(30);
 /// How long a folder stays ignored after such a burst.
 const BURST_QUIET: Duration = Duration::from_secs(120);
 
-fn kind_of(p: &Path) -> Option<&'static str> {
+pub fn kind_of(p: &Path) -> Option<&'static str> {
     let ext = p.extension()?.to_string_lossy().to_lowercase();
     match ext.as_str() {
         "mp4" | "mov" | "m4v" | "mxf" | "mkv" | "avi" | "webm" | "gif" => Some("video"),
@@ -222,14 +222,14 @@ fn stem_key(p: &Path) -> String {
     p.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default()
 }
 
-fn human_size(b: u64) -> String {
+pub fn human_size(b: u64) -> String {
     let mb = b as f64 / 1_048_576.0;
     if mb >= 1024.0 {
         format!("{:.1} GB", mb / 1024.0)
     } else if mb >= 1.0 {
         format!("{:.0} MB", mb)
     } else {
-        format!("{} KB", b / 1024)
+        format!("{} KB", (b / 1024).max(1))
     }
 }
 

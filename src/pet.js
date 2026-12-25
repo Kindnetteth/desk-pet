@@ -35,6 +35,7 @@ const bubbleBody = $("#bubble-body");
 const bubbleActions = $("#bubble-actions");
 const sparkles = $("#sparkles");
 
+const DEEP = ["editing", "music", "design", "coding", "writing", "office", "learning"]; // (things you'd rather not be interrupted at)
 const CAT = {
   editing:  { mood: "focus", label: "Editing" },
   music:    { mood: "music", label: "Music" },
@@ -46,6 +47,9 @@ const CAT = {
   listening:{ mood: "music", label: "Listening" },
   watching: { mood: "happy", label: "Watching" },
   reading:  { mood: "idle",  label: "Reading" },
+  writing:  { mood: "focus", label: "Writing" },
+  office:   { mood: "focus", label: "Office work" },
+  learning: { mood: "focus", label: "Studying" },
   other:    { mood: "idle",  label: "Other" },
 };
 // What kind of moment is this? Rust decides the scene; the pet only picks a face,
@@ -120,7 +124,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let tempMood = null, tempMoodTimer = null;
 let rest = "stand"; // what the pet does when idle: stand, sit, or front (looking at you)
 
-const sceneOf = () => activity.scene || (["editing", "music", "design", "coding"].includes(activity.category) ? "work" : activity.category || "other");
+const sceneOf = () => activity.scene || (DEEP.includes(activity.category) ? "work" : activity.category || "other");
 const look = () => SCENE[sceneOf()] || CAT[activity.category] || CAT.other;
 const isWork = () => sceneOf() === "work";
 function currentMood() {
@@ -415,14 +419,20 @@ function clampPlace() {
   }
 }
 // what would a pet falling at x (feet currently at y) land on? the highest window top or the ground below
-function landingBelow(cx, feet) {
+const moving = (w) => !!w.movedAt && performance.now() - w.movedAt < 350;
+function landingBelow(cx, feet, skip) {
   let best = groundAt(cx), bestY = feetY(best.lvl);
   for (const w of wins) {
-    if (w.y < feet - 2 || w.y >= bestY) continue;
+    if (w.y < feet - 2 || w.y >= bestY || w.id === skip || moving(w)) continue;
     const seg = segmentsFor(w).find(([a, b]) => cx >= a + S * 0.25 && cx <= b - S * 0.25);
     if (seg) { const r = segRange(seg); best = { s: "ledge", id: w.id, rel: clamp(cx, r.min, r.max) - w.x }; bestY = w.y; }
   }
   return best;
+}
+// is that spot on a window (still) there to stand on?
+function ledgeOk(p) {
+  const w = winById(p.id), cx = w ? w.x + p.rel : 0;
+  return !!w && segmentsFor(w).some(([a, b]) => cx >= a + S * 0.15 && cx <= b - S * 0.15);
 }
 const feetOf = (p) => (p.s === "ledge" ? (winById(p.id) || { y: area.y1 }).y : p.s === "ground" ? feetY(p.lvl) : area.y1);
 const centreOf = (p) => (p.s === "ledge" ? (winById(p.id) || { x: 0 }).x + p.rel : p.x);
@@ -430,6 +440,7 @@ const centreOf = (p) => (p.s === "ledge" ? (winById(p.id) || { x: 0 }).x + p.rel
 function setFacing(dir) {
   if (!dir || (place && place.s === "wall")) return;
   facing = dir > 0 ? 1 : -1;
+  wrap.classList.toggle("fl", facing < 0);
   flipEl.style.transform = `scaleX(${facing})`;
   if (sprite) sprite.set({ flip: facing < 0 }); // (one-sided things, like a flower over one ear, show or hide)
 }
@@ -449,11 +460,22 @@ function setWallPose(side, dir = -1) {
 
 const seenWins = new Set();
 let freshWin = null; // a window that just appeared: worth a look
+let winsSeq = 0, winsShown = 0, winsAt = 0, winsBusy = false;
+// in the air: keep looking where the windows are, without waiting for the answer
+function freshen() {
+  if (winsBusy || performance.now() - winsAt < 80) return;
+  winsBusy = true;
+  refreshWins().finally(() => { winsBusy = false; });
+}
 async function refreshWins() {
   if (DEMO) { wins = (window.DEMO_WINS || []).map((w) => ({ ...w })); return; }
   if (!IS_MAC) { wins = []; return; }
+  const seq = ++winsSeq;
   try {
     const [list, front] = await Promise.all([invoke("window_list"), invoke("active_window").catch(() => null)]);
+    if (seq < winsShown) return; // (a newer look already came back)
+    winsShown = seq;
+    const old = new Map(wins.map((w) => [w.id, w]));
     wins = (list || []).filter((w) => w.x < area.x1 && w.x + w.w > area.x0 && w.y < area.y1 && w.y + w.h > frame.y);
     // The app you're using is always in front, even if the window list skipped it
     // (some apps, like Photoshop, don't pass its "is this a real window?" check).
@@ -462,8 +484,11 @@ async function refreshWins() {
       const same = (w) => Math.abs(w.x - front.x) <= 4 && Math.abs(w.y - front.y) <= 4 && Math.abs(w.w - front.w) <= 4 && Math.abs(w.h - front.h) <= 4;
       if (!wins.some(same)) wins.unshift({ id: "front", x: front.x, y: front.y, w: front.w, h: front.h, stand: false });
     }
-    const now = performance.now();
+    const now = performance.now(), recent = now - winsAt < 700; // (moved since a look long ago says nothing about now)
+    winsAt = now;
     for (const w of wins) {
+      const o = old.get(w.id); // on the move? then it's no place to land
+      if (o && recent) w.movedAt = Math.abs(o.x - w.x) > 1 || Math.abs(o.y - w.y) > 1 ? now : o.movedAt;
       if (!seenWins.has(w.id)) {
         if (seenWins.size && w.stand !== false) { freshWin = { id: w.id, at: now }; happened("opened", 12e3); }
         seenWins.add(w.id);
@@ -594,7 +619,7 @@ async function setWin(x, y, w, h, apply) {
     };
     // changing size while standing still: a picture holds the pet's place until the page has caught up
     if (resized && was && sprite && !dragging && !falling && !jumping && !walking && window.Cover)
-      return window.Cover.during({ x: was.x + (parseFloat(wrap.style.left) || 0), y: was.y + (parseFloat(wrap.style.top) || 0), S, canvas: sprite.canvas, flip: facing < 0, el: stage }, go);
+      return window.Cover.during({ x: was.x + (parseFloat(wrap.style.left) || 0), y: was.y + (parseFloat(wrap.style.top) || 0), S, ...(window.Hands ? window.Hands.snap(sprite.canvas, facing < 0) : { canvas: sprite.canvas, flip: facing < 0 }), el: stage }, go);
     return go();
   });
 }
@@ -921,7 +946,8 @@ async function jumpInner(dest, opts) {
   const wasWall = place.s === "wall";
   leaveArena();
   await setWin(from.x, from.y, S, S);
-  const tmp = place; place = dest; const to = petRect(); place = tmp;
+  const spot = () => { const tmp = place; place = dest; const r = petRect(); place = tmp; return r; };
+  let to = spot();
   if (wasWall) { setWallPose(null); }
   setFacing(Math.sign(to.x - from.x) || facing);
   sprite && sprite.set({ mode: "crouch", eyes: "focus" }); // crouch…
@@ -935,6 +961,11 @@ async function jumpInner(dest, opts) {
   for (;;) {
     await sleep(16);
     const t = Math.min(1, (performance.now() - t0) / dur);
+    if (dest.s === "ledge") { // the window moved: aim for where it is now. Gone or covered: just fall
+      freshen();
+      if (!grabbed() && !ledgeOk(dest)) { jumping = false; return fallFrom(winState.x + petOff.x, winState.y + petOff.y); }
+      to = spot();
+    }
     const x = from.x + (to.x - from.x) * t;
     const y = (1 - t) * (1 - t) * from.y + 2 * (1 - t) * t * c + t * t * to.y;
     if (grabbed()) { jumping = false; return stopMidAir(winState.x + petOff.x, winState.y + petOff.y); }
@@ -966,16 +997,17 @@ async function fallInner(px, py) {
   leaveArena();
   setTempMood("surprised", 1600);
   await refreshWins();
-  const dest = landingBelow(px + S / 2, py + S);
-  const destFeet = feetOf(dest);
+  let dest = landingBelow(px + S / 2, py + S);
   let y = py, v = 0, last = performance.now();
-  while (y < destFeet - S) {
+  while (y < feetOf(dest) - S) {
     await sleep(16);
     const now = performance.now();
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     v += 2400 * dt;
-    y = Math.min(destFeet - S, y + v * dt);
+    freshen(); // (windows can open, move or go while it's falling)
+    dest = landingBelow(px + S / 2, y + S);
+    y = Math.min(feetOf(dest) - S, y + v * dt);
     if (grabbed()) return stopMidAir(px, winState.y + petOff.y);
     await setWin(px, y, S, S);
   }
@@ -999,14 +1031,23 @@ async function fallInner(px, py) {
 // startled and jumps off; it also hops off when the window goes (almost) full
 // screen or something covers its spot, and falls when the window closes.
 let rideTimer = null, rideBusy = false, lastMoveAt = 0, saidWhee = 0;
-function stopRide() { clearTimeout(rideTimer); rideTimer = null; }
-function startRide() { stopRide(); rideTimer = setTimeout(rideLoop, 60); }
+let rideAgain = false; // it changed while we were looking
+let rideFrom = null; // where the window was when the pet got on
+const watchRide = (id) => { if (IS_MAC && !DEMO) invoke("watch_ride", { id }).catch(() => {}); };
+function stopRide() { clearTimeout(rideTimer); rideTimer = null; rideFrom = null; watchRide(0); }
+function startRide() {
+  clearTimeout(rideTimer);
+  const w = place && place.s === "ledge" && winById(place.id);
+  rideFrom = w ? { id: w.id, x: w.x, y: w.y } : null;
+  if (w) watchRide(w.id);
+  rideTimer = setTimeout(rideLoop, 60);
+}
 async function rideLoop() {
   rideTimer = null;
   if (!place || place.s !== "ledge") return;
   if (!rideBusy && !jumping && !falling && !dragging) {
     rideBusy = true;
-    const prev = winById(place.id);
+    const prev = rideFrom && rideFrom.id === place.id ? rideFrom : winById(place.id);
     const prevRect = lastRect ? { ...lastRect } : null;
     await refreshWins();
     rideBusy = false;
@@ -1022,7 +1063,7 @@ async function rideLoop() {
     if (prev && (Math.abs(w.x - prev.x) > 2 || Math.abs(w.y - prev.y) > 2)) {
       lastMoveAt = performance.now();
       setTempMood("surprised", 900);
-      return startledJump(w.x - prev.x);
+      return startledJump(w.x - prev.x, w.id);
     }
     const cx = w.x + place.rel;
     const seg = segmentsFor(w).find(([a, b]) => cx >= a + S * 0.15 && cx <= b - S * 0.15);
@@ -1036,18 +1077,17 @@ async function rideLoop() {
     }
   }
   const fast = performance.now() - lastMoveAt < 1500;
-  rideTimer = setTimeout(rideLoop, fast ? 30 : 450);
+  rideTimer = setTimeout(rideLoop, rideAgain ? 0 : fast ? 30 : 450);
+  rideAgain = false;
 }
 
 // jump off a window that's being moved, away from the direction it's going
-async function startledJump(dx) {
+async function startledJump(dx, id) {
   const r = lastRect || petRect();
   const away = dx > 0 ? -1 : dx < 0 ? 1 : facing;
   const cx = clamp(r.x + S / 2 + away * S * 0.9, area.x0 + S / 2, area.x1 - S / 2);
   await refreshWins();
-  const below = landingBelow(cx, r.y + S + 4);
-  // (if the window just moved down under me, that's where I land: back on it, wherever it is now)
-  if (below.s === "ledge") { const bw = winById(below.id); if (bw) below.rel = cx - bw.x; }
+  const below = landingBelow(cx, r.y + S + 4, id); // (never back onto the one being dragged)
   await jumpTo(below, { quick: true });
   react("startled", 1.5);
 }
@@ -1068,7 +1108,7 @@ async function tryJumpToLedge(preferId) {
   let best = null;
   wins.forEach((w, i) => {
     if (place.s === "ledge" && w.id === place.id) return;
-    if (preferId != null && w.id !== preferId) return;
+    if ((preferId != null && w.id !== preferId) || moving(w)) return;
     for (const seg of segmentsFor(w)) {
       const r = segRange(seg);
       const lx = clamp(cx + rand(-60, 60), r.min, r.max);
@@ -1086,7 +1126,7 @@ async function tryJumpToLedge(preferId) {
   }
   if (best.dx > 420) return false;
   await jumpTo({ s: "ledge", id: best.w.id, rel: best.lx - best.w.x });
-  react("ride", 0.5);
+  if (place.s === "ledge") react("ride", 0.5);
   return true;
 }
 
@@ -1382,6 +1422,7 @@ async function showBubble(html, actions = [], autoHideMs = 0, opts = {}) {
   if (!autoHideMs && actions.length) autoHideMs = AUTO_HIDE[currentView] || 0;
   hoverFrom = undefined; setHover(null);
   bubbleBody.innerHTML = html;
+  if (opts.extra) bubbleBody.append(opts.extra);
   bubbleActions.innerHTML = "";
   bubbleActions.classList.toggle("menu", currentView === "menu");
   bubble.classList.toggle("compact", !!opts.compact);
@@ -1552,10 +1593,11 @@ async function showRecap(days) {
     const html = `<div class="bigrow"><span class="big">0m</span>${flame}</div><div class="sum">Nothing yet. I'm watching (politely).</div>`;
     return showBubble(html, navActions(currentView), 0, { tabs: true });
   }
+  if (days > 1) xpEvent("week");
   // the big number, one line that sums it up, one bar of what you did
   const cats = r.by_category || [];
   const top = cats.find((c) => !["other", "browsing", "chatting", "listening"].includes(c.name)) || cats[0];
-  const verb = (top && { editing: "editing", music: "making music", design: "designing", coding: "building", gaming: "gaming", watching: "watching", reading: "reading", browsing: "browsing", chatting: "chatting", listening: "listening" }[top.name]) || "busy";
+  const verb = (top && { editing: "editing", music: "making music", design: "designing", coding: "building", gaming: "gaming", watching: "watching", reading: "reading", writing: "writing", office: "getting work done", learning: "studying", browsing: "browsing", chatting: "chatting", listening: "listening" }[top.name]) || "busy";
   let html = `<div class="bigrow"><span class="big">${fmt(r.total_seconds)}</span>${flame}</div>`;
   html += `<div class="sum">Mostly ${verb}${days > 1 ? ` · active ${r.active_days} of ${days} days` : ""}</div>`;
   html += `<div class="catbar">` + cats.map((c) =>
@@ -2052,6 +2094,7 @@ async function flyInner(px, py, vx, vy) {
     const dt = Math.min(0.04, (now - last) / 1000);
     last = now;
     const prevFeet = y + S;
+    freshen();
     vy += 2400 * dt;
     vx *= 1 - 0.25 * dt; // a little air drag
     x += vx * dt;
@@ -2118,6 +2161,8 @@ async function flyInner(px, py, vx, vy) {
       let rel = place.rel, off = false;
       await skid(vx, async (d) => {
         rel += d;
+        freshen();
+        if (!ledgeOk({ id: w.id, rel: clamp(rel, r.min, r.max) })) { off = true; return false; } // the window went away under it
         if (rel < r.min - S * 0.25 || rel > r.max + S * 0.25) { off = true; return false; } // over the edge!
         await setWin(w.x + rel - S / 2, w.y - S, S, S);
       });
@@ -2401,11 +2446,10 @@ const CHAT = {
   chatty: { gap: 5,  idle: 15, react: 0.65 },
 };
 const chat = () => CHAT[settings.chattiness] || CHAT.normal;
-const DEEP = ["editing", "music", "design", "coding"];
 // Lines that assume you're making something. They must never fire while you're
 // watching a movie, listening to music, playing a game or reading.
 const WORK_ONLY = new Set([
-  "enter_editing", "enter_music", "enter_design", "enter_coding",
+  "enter_editing", "enter_music", "enter_design", "enter_coding", "enter_writing", "enter_office", "enter_learning",
   "enter_gamedev", "enter_gamedev_project",
   "milestone", "milestone_long",
 ]);
@@ -3498,6 +3542,10 @@ if (!DEMO) listen("debug-cmd", (e) => {
   else if (c === "badge") { notices.push({ kind: "achievement", title: "Ten and counting", desc: "Finish 10 songs, videos or images", icon: "", pet: "" }); noticeBusy = false; settings.notices = "always"; pumpNotices(); }
   else if (c === "say") say("Hey! Just checking in. That mix is sounding good.");
   else if (c === "hide") hideBubble();
+  else if (c === "hobbies") { settings.hobbies_asked = false; askHobbies(true); }
+  else if (c === "hobq") invoke("debug_log", { text: "HOB view=" + currentView + " open=" + bubbleOpen + " vis=" + (bubble.style.visibility || "shown") + " grid=" + document.querySelectorAll(".hob").length + " size=" + bubble.offsetWidth + "x" + bubble.offsetHeight + " win=" + winState.w + "x" + winState.h + " picked=" + JSON.stringify([settings.hobbies, settings.hobbies_asked]) });
+  else if (c.startsWith("hob ")) { const b = document.querySelectorAll(".hob")[+c.slice(4)]; b && b.click(); }
+  else if (c === "hobok") bubbleActions.querySelector("button").click();
   else if (c.startsWith("why ")) { lastEvent = 0; delete lastWhy[c.slice(4)]; happened(c.slice(4)); }
   else if (c.startsWith("pose ")) window.__TAURI__.event.emit("play-move", { pose: c.slice(5) });
   else if (c.startsWith("move ")) window.__TAURI__.event.emit("play-move", { act: c.slice(5) }); // (the way Settings asks)
@@ -3508,6 +3556,20 @@ if (!DEMO) listen("debug-cmd", (e) => {
     const t = performance.now(); for (let i = 0; i < 5; i++) await sleep(0); const z = performance.now() - t, fr = await Promise.race([new Promise((r) => requestAnimationFrame(() => r("yes"))), sleep(1500).then(() => "no")]);
     invoke("debug_log", { text: `probe hidden=${document.hidden} five timers=${Math.round(z)}ms frames=${fr} sized=${!!onSized} real=${JSON.stringify(realWin)}` }); })();
   else if (c === "act") actOut();
+  else if (c === "held") window.Hands.show();
+  else if (c === "paws") invoke("debug_log", { text: "PAWS " + JSON.stringify(window.Hands.held) + " view=" + currentView + " bubble=" + bubbleOpen + " out=" + JSON.stringify(window.Hands.out) + " at=" + JSON.stringify([winState, petOff, facing]) + " el=" + JSON.stringify(document.getElementById("paws").getBoundingClientRect()) });
+  else if (c.startsWith("on ")) { stopWalking(); hideBubble(); clearTimeout(behaveTimer); const id = +c.slice(3); refreshWins().then(async () => { const w = winById(id); if (!w) return invoke("debug_log", { text: "ON no window " + id + " in " + JSON.stringify(wins) }); place = groundAt(w.x + w.w / 2); await layout(); invoke("debug_log", { text: "ON " + (await tryJumpToLedge(id)) + " " + JSON.stringify(wins.map((q) => [q.id, q.x, q.y, q.w, q.h, q.stand, moving(q)])) }); }); }
+  else if (c.startsWith("drop ")) { const [x, y] = c.slice(5).split(",").map(Number); stopWalking(); hideBubble(); clearTimeout(behaveTimer); fallFrom(x - S / 2, y - S); }
+  else if (c.startsWith("trace ")) (async () => { // (is the pet ever standing where there's no window?)
+    const end = performance.now() + c.slice(6) * 1000; let bad = 0, worst = 0, was = "", t0 = performance.now();
+    while (performance.now() < end) {
+      const list = await invoke("window_list"), w = place && place.s === "ledge" && !jumping && !falling && list.find((q) => q.id === place.id), air = place && place.s === "ledge" && !jumping && !falling && (!w || Math.abs(w.y - (winState.y + petOff.y + S)) > 8 * (walking ? 3 : 1));
+      if (air) { bad = bad || performance.now(); worst = Math.max(worst, performance.now() - bad); } else bad = 0;
+      const s = (place && place.s) + (place && place.s === "ledge" ? place.id : "") + (jumping ? " jump" : "") + (falling ? " fall" : "") + (air ? " AIR" : "");
+      if (s !== was) { was = s; invoke("debug_log", { text: `TR ${Math.round(performance.now() - t0)} ${s} feet=${Math.round(winState.y + petOff.y + S)}` }); }
+      await sleep(25);
+    }
+    invoke("debug_log", { text: `TR worst in the air ${Math.round(worst)} ms` }); })();
   else if (c.startsWith("walk ")) { stopWalking(); hideBubble(); clearTimeout(behaveTimer); const r = range(); const log = (t) => invoke("debug_log", { text: `walk ${t} x=${place.x} ${JSON.stringify(r)} walking=${walking}` });
     try { walkTo(clamp(place.x + +c.slice(5), r.min, r.max), () => { log("done"); scheduleBehavior(); }); log("start"); setTimeout(() => log("half a second in"), 500); } catch (e) { log(String(e)); } }
   else if (c === "nocover") window.Cover = { during: (o, change) => change(), drop() {} }; // (to see what the cover hides)
@@ -3776,6 +3838,14 @@ async function applySettings(first = false) {
 }
 
 // ================================================================== events from the app
+// the window under the pet moved, closed or was minimized: look now, not at the next check
+listen("ride-changed", (e) => {
+  if (!place || place.s !== "ledge" || place.id !== e.payload) return;
+  if (rideBusy) { rideAgain = true; return; }
+  if (!rideTimer) return;
+  clearTimeout(rideTimer);
+  rideLoop();
+});
 listen("activity", (e) => {
   const was = activity.state;
   if (DEEP.includes(activity.category) || DEEP.includes(e.payload.category)) lastDeepAt = Date.now();
@@ -3890,7 +3960,7 @@ function onExport(e) {
     `${kicker ? `<div class="kicker">${kicker}</div>` : ""}
      <div class="donetitle">${esc(title)}</div>
      <div class="msg" style="margin-top:6px">${esc(line)}</div>
-     <div class="filechip">${iconHtml(fileIcon, fileColor)}<span class="fn">${esc(x.name)}</span><span class="sz">${esc(x.size)}</span></div>`,
+     <div class="filechip${x.path ? " pull" : ""}" data-path="${esc(x.path || "")}">${iconHtml(fileIcon, fileColor)}<span class="fn">${esc(x.name)}</span><span class="sz">${esc(x.size)}</span></div>`,
     [
       { icon: "m-folder", label: "Show file", cls: "primary", run: () => { showFile(x.path); hideBubble(); } },
       { icon: "m-x", aria: "Close", cls: "x", run: hideBubble },
@@ -3952,13 +4022,34 @@ setInterval(async () => {
   setTimeout(() => {
     let met = false;
     try { met = !!localStorage.getItem("dp-met"); localStorage.setItem("dp-met", "1"); } catch {}
-    if (met) return sayHello(); // (only once a day)
-    setTempMood("happy", 2500);
-    say(`Hi! I'm ${settings.pet_name}. Click me to see your day, right-click for more.`, 7000);
+    if (met) { sayHello(); if (!settings.hobbies_asked) setTimeout(askHobbies, 25e3); return; } // (hello: only once a day)
     markToday("hello");
+    askHobbies(true);
   }, 700);
   scheduleBehavior(9000);
 })();
+
+// ================================================================== what are you into?
+// Asked once, the first time you meet. Your goals and unlocks follow the answer, so they're
+// always things you'd do anyway. Skipping is fine: then everything counts. (Change it in Settings.)
+async function askHobbies(first) {
+  let tries = 0; try { tries = +(localStorage.getItem("dp-hobq") || 0); } catch {}
+  if (settings.hobbies_asked || (tries > 2 && !first)) return;
+  if (!first && (bubbleOpen || visit || working() || fullscreenHere || inCall() || document.hidden)) return setTimeout(askHobbies, 60e3); // (another time)
+  try { localStorage.setItem("dp-hobq", String(tries + 1)); } catch {}
+  const picked = [...(settings.hobbies || [])];
+  const answer = (list) => {
+    const next = { ...settings, hobbies: list, hobbies_asked: true };
+    settings = next; invoke("save_settings", { settings: next }).catch(() => {});
+    hideBubble(); setTimeout(() => { if (list.length) feel("win"); say((list.length ? "Ooh, nice. We'll get along! " : "A bit of everything, got it! ") + "Click me to see your day, right-click for more.", 7000); }, 350);
+  };
+  currentView = "hobbies";
+  setTempMood("happy", 3000);
+  const ready = () => { const b = bubbleActions.querySelector(".primary"); b.style.opacity = picked.length ? "" : ".45"; b.disabled = !picked.length; };
+  showBubble(`<div class="hobq"><div class="title"><span>${first ? `Hi! I'm ${esc(settings.pet_name)}.` : "Quick question!"}</span></div><div class="note">What are you into? I'll pick goals that fit, so you can unlock everything your way.</div></div>`,
+    [{ label: "That's me", cls: "primary", run: () => answer(picked) }, { label: "Skip", run: () => answer([]) }], 5 * 60e3, { extra: window.Hobbies.grid(picked, ready) });
+  ready();
+}
 
 // ================================================================== battery saver
 // On battery or in Low Power Mode the pet takes it easy: fewer walks and tricks,
@@ -4027,7 +4118,7 @@ async function askScreenAccess(force = false) {
   showBubble(
     `<div class="kicker">One quick thing</div>
      <div class="title"><span>Can I see window titles?</span></div>
-     <div class="note">Then I'll know <b>which project</b> you're on (“TRASH”, “Vlog ep 12”), not just the app. macOS calls this <b>Screen Recording</b>, but I never record or look at your screen. Only the title text.</div>`,
+     <div class="note">Then I'll know <b>which project</b> you're on (“Chapter 3”, “Vlog ep 12”), not just the app. macOS calls this <b>Screen Recording</b>, but I never record or look at your screen. Only the title text.</div>`,
     [
       { label: "Allow", cls: "primary", run: () => { hideBubble(); invoke("request_screen_permission"); waitForScreenAccess(); } },
       { label: "Not now", run: () => { remember({ until: Date.now() + 3 * 86400e3 }); hideBubble(); } },

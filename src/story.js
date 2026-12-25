@@ -2,8 +2,8 @@
 // draw() gives a canvas 1080 wide and as tall as the week needs. Everything on it comes from the get_week command.
 (() => {
   const W = 1080, PAD = 72, INK = "#2b2235", MUTED = "#776c83", PAPER = "#fffaf3";
-  const COLORS = { editing: "#8a6cf6", music: "#ff8a3d", design: "#f2508f", coding: "#38b874", gaming: "#f2c13d", browsing: "#4aa3df", chatting: "#9aa0b5", listening: "#2fc4c4", watching: "#ff7a59", reading: "#8fb573", other: "#c9bfa8" };
-  const VERB = { editing: "editing", music: "making music", design: "designing", coding: "building", gaming: "gaming", watching: "watching", reading: "reading", browsing: "browsing", chatting: "chatting", listening: "listening" };
+  const COLORS = { editing: "#8a6cf6", music: "#ff8a3d", design: "#f2508f", coding: "#38b874", gaming: "#f2c13d", browsing: "#4aa3df", chatting: "#9aa0b5", listening: "#2fc4c4", watching: "#ff7a59", reading: "#8fb573", writing: "#4f63d2", office: "#a9744f", learning: "#d64545", other: "#c9bfa8" };
+  const VERB = { editing: "editing", music: "making music", design: "designing", coding: "building", gaming: "gaming", watching: "watching", reading: "reading", browsing: "browsing", chatting: "chatting", listening: "listening", writing: "writing", office: "getting work done", learning: "studying" };
   const day = (s) => new Date(s + "T12:00:00");
   const iso = (d) => d.toLocaleDateString("en-CA");
   const dur = (s) => { const m = Math.round(s / 60); return m < 60 ? `${m}m` : m % 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m / 60}h`; };
@@ -24,9 +24,9 @@
     return a.getMonth() === b.getMonth() ? `${a.toLocaleDateString([], m)} – ${b.getDate()}` : `${a.toLocaleDateString([], m)} – ${b.toLocaleDateString([], m)}`;
   }
   const PASSIVE = ["other", "browsing", "chatting", "listening"], REST = [...PASSIVE, "watching", "reading"];
-  const LABEL = { editing: "Editing", music: "Music", design: "Design", coding: "Code", gaming: "Gaming", browsing: "Browsing", chatting: "Chatting", listening: "Listening", watching: "Watching", reading: "Reading", other: "Other" };
+  const LABEL = { editing: "Editing", music: "Music", design: "Design", coding: "Code", gaming: "Gaming", browsing: "Browsing", chatting: "Chatting", listening: "Listening", watching: "Watching", reading: "Reading", writing: "Writing", office: "Office work", learning: "Studying", other: "Other" };
   // what a thing is, for someone who has never heard of it: "Song in Ableton"
-  const NOUN = { editing: ["Video", "videos"], music: ["Song", "songs"], design: ["Design", "designs"], coding: ["Code", "projects"], gaming: ["Game", "games"], reading: ["Reading", "reads"], watching: ["Watching", "shows"] };
+  const NOUN = { editing: ["Video", "videos"], music: ["Song", "songs"], design: ["Design", "designs"], coding: ["Code", "projects"], gaming: ["Game", "games"], reading: ["Reading", "reads"], watching: ["Watching", "shows"], writing: ["Writing", "documents"], office: ["Office work", "documents"], learning: ["Studying", "subjects"] };
   const about = (p) => { const n = (NOUN[p.category] || [LABEL[p.category] || ""])[0]; return !p.app ? LABEL[p.category] || "" : p.app === p.name ? n : `${n} in ${p.app}`; };
   // when most of it happens: the best four hours in a row, by name
   function bestTime(hours) {

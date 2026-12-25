@@ -234,10 +234,12 @@ const TIER_COLOR = { common: "#cf8e4e", rare: "#5fa8e8", epic: "#8a6cf0", legend
 const HINTS = {
   focus_1: "Right-click your pet, then Focus", focus_10: "Right-click your pet, then Focus", play_10: "Right-click your pet, then Play a game",
   visit_1: "Right-click your pet, then Invite a friend", visit_25: "Right-click your pet, then Invite a friend", surfer: "Set Adventure to Curious in Settings",
-  climber: "Set Adventure to Explorer in Settings", ai_1: "Click your pet, then AI",
+  climber: "Set Adventure to Explorer in Settings", ai_1: "Click your pet, then Week",
 };
 const hoursOf = (x) => { const v = x / 3600; return v >= 10 || v === Math.floor(v) ? String(Math.floor(v)) : v.toFixed(1); };
-function meterText(id, have, need) {
+function meterText({ id, desc }, have, need) {
+  if (/different days$/.test(desc)) return `${have} of ${need} days`;
+  if (/30 minutes/.test(desc)) return "Not yet";
   if (/_\d+h$/.test(id)) return `${hoursOf(have)} of ${hoursOf(need)} hours`;
   if (/^streak_/.test(id)) return `${have} of ${need} days`;
   if (/^level_/.test(id)) return `Level ${have} of ${need}`;
@@ -249,7 +251,7 @@ function plainHow(how) {
   if (/^\d+ pets$/.test(how)) return `Pet your pet ${n} times`;
   if (/focus sessions$/.test(how)) return `Finish ${n} focus sessions`;
   if (/things you finished$/.test(how)) return `Finish ${n} songs, videos or images`;
-  if (/hours of coding/.test(how)) return `Code or build games for ${n} hours`;
+  if (/hours on your hobbies$/.test(how)) return `Spend ${n} hours on your hobbies`;
   if (/hours with Desk Pet$/.test(how)) return `Spend ${n} hours with Desk Pet`;
   if (/-day streak$/.test(how)) return `Use your computer ${n} days in a row`;
   return how;
@@ -328,7 +330,7 @@ function openBadge(a) {
   dlg.append(...[h("button", { class: "bdg-x", "aria-label": "Close", onclick: close }, "×"), badgeFrame(a, "big"),
     h("h3", {}, hidden ? "A secret" : a.name), h("p", {}, hidden ? "You'll find out when you stumble on it." : a.desc),
     a.unlocked ? h("span", { class: `bdg-tier tier-${a.tier}` }, `${TIER_NAME[a.tier]} · ${niceDate(a.earned)}`) : null,
-    !a.unlocked && !hidden && a.need > 1 ? h("div", { class: "bdg-bar" }, meter(a.have || 0, a.need, TIER_COLOR[a.tier]), h("span", {}, meterText(a.id, a.have || 0, a.need))) : null,
+    !a.unlocked && !hidden && a.need > 1 ? h("div", { class: "bdg-bar" }, meter(a.have || 0, a.need, TIER_COLOR[a.tier]), h("span", {}, meterText(a, a.have || 0, a.need))) : null,
     !a.unlocked && !hidden && HINTS[a.id] ? h("p", { class: "bdg-hint" }, HINTS[a.id]) : null,
     hidden ? null : h("div", { class: "bdg-t" }, a.unlocked ? "What you got" : "What you'll get"), hidden ? null : gifts].filter(Boolean));
   dlg.addEventListener("click", (e) => { if (e.target === dlg) close(); }); dlg.addEventListener("close", () => dlg.remove());
@@ -347,7 +349,7 @@ function progressSection() {
     h("div", { class: "rk-t" },
       h("div", { class: "rk-row" }, h("b", {}, rank ? rank.name : "No rank yet"), h("span", {}, `Level ${prog.level}`)),
       meter(prog.into, prog.need, "linear-gradient(90deg, var(--r2, var(--accent)), var(--r1, var(--accent2)))"),
-      h("div", { class: "rk-sub" }, `${(prog.need - prog.into).toLocaleString()} XP to level ${prog.level + 1}. You earn it by making things and playing with your pet.`)),
+      h("div", { class: "rk-sub" }, `${(prog.need - prog.into).toLocaleString()} XP to level ${prog.level + 1}. You earn it by doing what you like and playing with your pet.`)),
     soon.length ? h("div", { class: "rk-soon" }, soon.map(([l, name, pic]) => h("div", {}, h("img", { alt: "", src: pic }), h("span", {}, h("b", {}, name), h("em", {}, `at level ${l}`))))) : null);
   const box = left ? h("button", { class: "ppanel gf", onclick: openPresent }, h("img", { alt: "", src: C.presentPic() }),
     h("span", { class: "gf-t" }, h("b", {}, left === 1 ? "You have a present" : `You have ${left} presents`), h("span", {}, "Your pet brings you one every second level.")), h("span", { class: "btn primary" }, "Open")) : null;
@@ -360,8 +362,8 @@ function progressSection() {
 
   // ---- next up: the three things you're closest to, shown as what you'll get
   const taken = new Set(Object.values(C.FRIENDS)), goals = [];
-  for (const a of achs) if (!a.unlocked && !a.secret && a.need > 0) goals.push({ L: C.gives(a.id), how: a.desc, r: (a.have || 0) / a.need, have: a.have || 0, need: a.need, text: a.need > 1 ? meterText(a.id, a.have || 0, a.need) : HINTS[a.id] || "Not yet", color: TIER_COLOR[a.tier], open: () => openBadge(a) });
-  for (const p of pets) if (!p.unlocked && !p.secret && !taken.has(p.id) && PETS[p.id] && !/level/.test(p.how)) goals.push({ L: [{ type: "pet", id: p.id, name: PETS[p.id].name }], how: plainHow(p.how), r: p.have / p.need, have: p.have, need: p.need, text: /hours/.test(p.how) ? `${hoursOf(p.have)} of ${hoursOf(p.need)} hours` : /streak/.test(p.how) ? `${p.have} of ${p.need} days` : `${p.have} of ${p.need}`, color: "#38b874" });
+  for (const a of achs) if (!a.unlocked && !a.secret && a.need > 0) goals.push({ L: C.gives(a.id), how: a.desc, r: (a.have || 0) / a.need, have: a.have || 0, need: a.need, text: a.need > 1 ? meterText(a, a.have || 0, a.need) : HINTS[a.id] || "Not yet", color: TIER_COLOR[a.tier], open: () => openBadge(a) });
+  for (const p of pets) if (!p.unlocked && !p.secret && !taken.has(p.id) && PETS[p.id] && !/level/.test(p.how)) goals.push({ L: [{ type: "pet", id: p.id, name: PETS[p.id].name }], how: plainHow(p.how), r: p.have / p.need, have: p.have, need: p.need, text: /hours/.test(p.how) ? `${hoursOf(p.have)} of ${hoursOf(p.need)} hours` : /streak|different days/.test(p.how) ? `${p.have} of ${p.need} days` : `${p.have} of ${p.need}`, color: "#38b874" });
   const next = goals.filter((g) => g.L.length).sort((a, b) => b.r - a.r).slice(0, 3);
   const up = h("div", { class: "ppanel nx" }, next.map((g) => h(g.open ? "button" : "div", { class: "nx-row", ...(g.open ? { onclick: g.open } : {}) },
     h("div", { class: "nx-pic" }, rewardPic(g.L[0], 52)),
@@ -377,7 +379,7 @@ function progressSection() {
 
   return h("section", { class: "sec pg" }, head, box,
     h("div", { class: "pg-h" }, h("h3", {}, "Ranks"), h("span", {}, "Every rank is a shiny color for your pets")), ranks,
-    next.length ? h("div", { class: "pg-h" }, h("h3", {}, "Next up")) : null, next.length ? up : null,
+    next.length ? h("div", { class: "pg-h" }, h("h3", {}, "Next up"), h("button", { class: "pg-into", onclick: () => { showTab("settings"); const x = document.getElementById("hobbies"); if (x) x.scrollIntoView({ block: "center" }); } }, (s.hobbies || []).length ? `Goals for ${listed(window.Hobbies.clean(s.hobbies).slice(0, 2).map((x) => window.Hobbies.label(x).toLowerCase()))}${s.hobbies.length > 2 ? " and more" : ""}` : "Pick what you're into")) : null, next.length ? up : null,
     h("div", { class: "pg-h" }, h("h3", {}, "Badges"), h("span", {}, `${got.length} of ${achs.length}`)), all);
 }
 
@@ -388,7 +390,7 @@ function progressSection() {
 const CATS = {
   editing: ["Editing", "#8a6cf6"], music: ["Music", "#ff8a3d"], design: ["Design", "#f2508f"], coding: ["Code & game dev", "#38b874"],
   gaming: ["Gaming", "#f2c13d"], browsing: ["Browsing", "#4aa3df"], chatting: ["Chatting", "#9aa0b5"], listening: ["Listening", "#2fc4c4"],
-  watching: ["Watching", "#ff7a59"], reading: ["Reading", "#8fb573"], other: ["Other", "#c9bfa8"],
+  watching: ["Watching", "#ff7a59"], reading: ["Reading", "#8fb573"], writing: ["Writing", "#4f63d2"], office: ["Office work", "#a9744f"], learning: ["Studying", "#d64545"], other: ["Other", "#c9bfa8"],
 };
 const catOf = (c) => CATS[c] || CATS.other;
 const dur = (s) => { const m = Math.round(s / 60); if (m < 60) return `${m}m`; const h = Math.floor(m / 60); return h >= 100 ? `${h}h` : `${h}h ${String(m % 60).padStart(2, "0")}m`; };
@@ -666,8 +668,19 @@ function adventureRow() {
 const adventureRows = [];
 const setAdventureVisible = (on) => adventureRows.forEach((r) => (r.style.display = on ? "" : "none"));
 
+// what you're into: the goals under Rewards follow this
+function hobbySection() {
+  const picked = [...(s.hobbies || [])], note = h("div", { class: "desc" });
+  const say = () => (note.textContent = picked.length ? "Your goals fit these, so you can unlock everything your way. You never lose anything by changing it." : "Nothing picked, so everything you do counts.");
+  say();
+  const sec = section("What you're into", h("div", { class: "hobcard" }, note, window.Hobbies.grid(picked, () => { set("hobbies", [...picked]); set("hobbies_asked", true); say(); clearTimeout(hobbyTimer); hobbyTimer = setTimeout(async () => { try { prog = await invoke("get_progress"); } catch { return; } refreshRewards(); }, 700); })));
+  sec.id = "hobbies"; return sec;
+}
+let hobbyTimer = null;
+
 function homeSections() {
   return [
+    hobbySection(),
     section("Your pet",
       adventureRow(),
       chatRow(),
@@ -681,6 +694,7 @@ function homeSections() {
     section("Tracking",
       screenPermRow(),
       row("Cheer when I finish something", null, toggle("celebrate_exports")),
+      row("Hand me new files", "Downloads, screenshots and exports", toggle("hand_files")),
       row("Open at login", null, loginToggle())),
     backupSection(),
     updateSection(),
@@ -1133,7 +1147,7 @@ function demoInvoke(cmd) {
   if (cmd === "get_settings")
     return Promise.resolve(Object.assign({
       pet_name: "Biscuit", species: "cat", roam: true, roam_level: "curious", size: "m", theme: "system",
-      celebrate_exports: true, auto_update: true, break_reminder_minutes: 90, idle_minutes: 5, track_projects: true, chattiness: "normal", visitors: "sometimes", follow_mouse: false, notices: "idle", focus_minutes: 25, hat: "", seasonal: true, work_outfits: true, display: "", outfits: {}, own_outfits: true, hide_when_recording: true, quiet_in_calls: true, battery_saver: true,
+      celebrate_exports: true, hand_files: true, auto_update: true, break_reminder_minutes: 90, idle_minutes: 5, track_projects: true, chattiness: "normal", visitors: "sometimes", follow_mouse: false, notices: "idle", focus_minutes: 25, hat: "", seasonal: true, work_outfits: true, display: "", outfits: {}, own_outfits: true, hide_when_recording: true, quiet_in_calls: true, battery_saver: true,
       watch_everywhere: true, watch_folders: [], ignore_apps: ["1Password", "Keychain"],
       anthropic_api_key: "", ai_model: "claude-haiku-5-5", tray_extras: [],
     }, window.DEMO_SETTINGS || {}));
