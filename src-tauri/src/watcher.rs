@@ -114,6 +114,8 @@ fn ignored(p: &Path) -> bool {
         "/plugins/",
         "/vst",
         "/components/",
+        // the week cards the pet makes itself
+        "/pictures/desk pet/",
         "cleanshot",
         "shottr",
         "freeze",
@@ -215,7 +217,7 @@ fn audio_seconds(p: &Path) -> Option<f64> {
     None
 }
 
-/// "TRASH V5.wav" and "TRASH V5.mp3" are the same export.
+/// "Late Bus V5.wav" and "TRASH V5.mp3" are the same export.
 fn stem_key(p: &Path) -> String {
     p.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default()
 }
@@ -525,7 +527,7 @@ pub fn start(
                 let label = format!("Finished {what} in {app_name}");
                 let detail = format!("{name} ({})", human_size(size));
                 if let Ok(mut s) = store.lock() {
-                    s.add_event(&label, &detail);
+                    s.add_event_at(&label, &detail, &p.to_string_lossy());
                 }
                 // re-exporting the same thing after a tweak doesn't farm XP
                 if !reexport {
@@ -611,7 +613,7 @@ mod tests {
     fn sample_libraries_are_ignored() {
         assert!(ignored(Path::new("/Users/me/Splice/sounds/packs/kick.wav")));
         assert!(ignored(Path::new("/Users/me/Music/Drum Kit Vol 2/snare.wav")));
-        assert!(!ignored(Path::new("/Users/me/Music/Exports/TRASH V5.wav")));
+        assert!(!ignored(Path::new("/Users/me/Music/Exports/Late Bus V5.wav")));
         assert_eq!(stem_key(Path::new("/x/TRASH V5.mp3")), stem_key(Path::new("/y/trash v5.wav")));
     }
 }

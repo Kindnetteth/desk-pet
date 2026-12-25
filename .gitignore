@@ -6,3 +6,5 @@ src/fonts/*.woff2
 build-log*.txt
 .dp-*.zip
 .DS_Store
+release/
+*.key

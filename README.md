@@ -1,54 +1,61 @@
-# 🌱 Desk Pet
+<p align="center"><img src="docs/hero.gif" alt="Desk Pet: a tiny pet that knows what you worked on" width="100%"></p>
 
-A tiny pet that lives in the corner of your screen and keeps track of what you work on.
+**Desk Pet is a small pixel pet that lives on your desktop and quietly keeps track of what you work on.** It walks along your Dock, sits on your windows, and can tell you exactly where your day went: which song, which video, which project, and for how long. No timers to start and nothing to fill in.
 
-- **Click** → today's recap (time per project: Premiere edits, FL beats, Godot games, thumbnails…)
-- **Drag** → pick it up · **fling it** and it flies, bonks off the screen edges and lands · **Move your mouse back and forth over it** → pets · **Right-click** → menu · click anywhere else to close a popup
-- **Knows what you're doing**: bops along when you're making music, focuses while you edit or code, curls up for a movie or show, and naps when you walk away. It can tell movies, shows, anime, YouTube/Twitch, music and reading apart, so it stops assuming everything is work
-- **Understands messy filenames**: `Dune.Part.Two.2024.2160p.WEB-DL.x265-GROUP.mkv` becomes *Dune Part Two*, `Andor.S02E03.1080p` becomes *Andor* episode 3, and `[Group] Frieren - 12` becomes *Frieren* episode 12. Watching time doesn't count as a work stretch, so no break nudges in the middle of a film
-- **Notices when you finish something**, wherever you save it (any home folder or external drive), and knows what it is: a song or beat after FL Studio, a video or short after Premiere, a thumbnail or logo after Photoshop. It notices a second version of the same thing too. Only brand-new files that match what you were just doing count: files you copy or move around, sample packs (Splice & co.), code projects and build folders are ignored, and the mp3 + wav of one bounce count once
-- **Says hi** when you open a project for the first time today ("Back to Pong after 6 days! 👀")
-- **Break nudge** after 90 min non-stop
-- **✨ AI recap** (optional): a short, smart summary of your day or week
-- **Levels, bonds & achievements**: you level up by working (creative time ×2), exporting, focusing, streaks, petting and playing. Every pet also has its own **bond level** that grows while it's out. 25 pets: 8 starters + 17 to unlock, from easy (corgi at level 3) to hard (robot: 40 hours of game dev, owl: 100 hours) to a secret one and a legendary unicorn
-- **Friends visit**: now and then one of your other pets walks in from the edge of the screen (or pops in with a poof on the Dock). Every friend has its own bits (the dragon challenges you to a race, the penguin wants tea, the raccoon brings you something from your trash), they talk about your day and what you're doing right now, then race (someone actually wins), nap, dance, sit together or swap gifts. Friends remember past visits: rematches, "long time no see", the gift they gave you last time. Right-click → Invite a friend to call one over
-- **Wardrobe & seasons**: earn hats (beanie, cap, party hat, wizard hat, crown…) through achievements. Pets dress for the job (headphones in FL Studio, a director's beret in Premiere, a hard hat in Godot), and seasons change the look: a leaf in fall, snow and a beanie in winter, a witch hat on Halloween, a Santa hat for the holidays, a maple leaf on Canada Day
-- **Smart & alive**: each personality moves differently (hyper pets zoom, sleepy ones nap), gets tired and naps, checks out windows you open, runs over to greet you when you're back, shy pets keep their distance, and if you wiggle your mouse near it, it plays chase
-- **Focus timer**: right-click → ⏱ Focus. Your pet guards a 25-minute session and cheers when you're done
-- **Notices you**: turns to look at you when your mouse comes near, reacts when you open your creative apps, nudges you to sleep after 1 am
-- **Menu-bar icon** matches your pet; optional random pet on every start
-- **Has a personality**: every pet has its own voice (sassy cat, zen frog, dramatic dragon, chaotic duck…) and talks when it has a reason: your first hello of the day, an hour locked in on a project, beating yesterday, your streak, a window getting yanked out from under it. Chattiness: Quiet / Normal / Chatty. It stays quiet while you're deep in work or in a focus session.
-- **Grows closer to you**: as your bond levels up it gets warmer, says what it actually feels, and melts when you pet it for a while. It remembers your time together: anniversaries (a week, a month, 100 days…), what you worked on yesterday, and each pet has a favorite thing to watch you do. It has its own little habits too: zoomies, stretches, looking around, turning its back on you (cats)
+<p align="center"><a href="https://github.com/Kindnetteth/desk-pet/releases/latest"><b>Download for Mac</b></a> · free</p>
+
+## Where did my day go?
+
+Click your pet and it tells you.
+
+<p align="center"><img src="docs/recap.png" alt="The menu, today and this week" width="720"></p>
+
+- **Knows the project, not just the app.** Time in Premiere Pro, Ableton Live, FL Studio, Photoshop, Godot, code editors and more is sorted by what you had open.
+- **Notices when you finish something.** Export a song or a video and your pet spots the new file and can take you straight to it.
+- **Keeps your history.** Look back over a week, a month, or everything since the day you installed it.
+
+<p align="center"><img src="docs/activity.png" alt="The Activity page" width="620"></p>
+
+## A week worth sharing
+
+Turn your week into a picture, then copy it straight into a chat.
+
+<p align="center"><img src="docs/card.png" alt="A week as a picture" width="320"></p>
+
+## 36 pets, each with its own personality
+
+<p align="center"><img src="docs/pets.png" alt="All 36 pets" width="100%"></p>
+
+You start with eight and unlock the rest just by using your computer.
+
+- **They act like themselves.** Kaze runs like a ninja, bunnies hop, cats turn their back on you.
+- **They have friends.** Now and then another pet drops by to chat, race or nap, and they remember each other.
+- **They dress up.** Hats, scarves, glasses, shirts and colors, plus outfits for the seasons.
+- **They play.** Air hockey, mini golf, four in a row and more, against a pet that gets better as you do.
+- **You can throw them.** They land on their feet. Mostly.
+
+## It stays out of your way
+
+- Holds still and keeps quiet while you're working, and hides its popups while you're busy.
+- Steps aside in calls, and stays out of screen recordings and screen shares if you want it to.
+- Never makes a sound.
+- Tiny: a 5 MB app that uses well under 1% of your processor while it sits there.
+
+## Private by default
+
+- **Your notes stay on your Mac.** There's no account and no tracking.
+- **It never records your screen.** macOS calls the permission "Screen Recording", but Desk Pet only uses it to read window titles, so it knows which project is open. It works without it too, just per app.
+- **Browser and chat window titles are never saved**, only the app's name.
+- **Three things can use the internet:** looking for updates (it asks GitHub for the newest version), an iCloud backup if you turn it on, and AI recaps if you add your own Claude key and click for one. You can switch updates off.
 
 ## Install
 
-**Mac:** double-click `Build Desk Pet (Mac).command`. It installs anything missing (Rust, Node), builds the app, puts it in /Applications and starts it.
-If macOS says it can't open the file: right-click it → Open.
+1. [Download the newest version](https://github.com/Kindnetteth/desk-pet/releases/latest) (the `.dmg` file).
+2. Open it and drag Desk Pet into Applications.
+3. Open Desk Pet. The first time, macOS will say it can't check the app, because it isn't registered with Apple yet. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
 
-**Windows:** double-click `Build Desk Pet (Windows).bat` (needs Rust, Node.js and Visual Studio C++ Build Tools — it links you to them).
+After that it keeps itself up to date.
 
-## Light by design
+Needs a Mac with Apple silicon (M1 or newer) and macOS 11 or later. A Windows version is planned.
 
-- Checks the front app + idle time every 5 seconds. No screenshots, no constant AI.
-- Folder watching uses the OS's native file events — zero cost while nothing changes.
-- One small JSON file per day. About 0.5% CPU while the pet sits still, a short burst while it walks (every step moves a real window). Around 150 MB of memory, most of it the system web view that draws the pet.
-
-## Settings
-
-Right-click the pet → **Settings** (or menu-bar icon → Settings…). Pick from 8 pixel-art pets (cat, black cat, shiba, fox, dragon, bunny, penguin, frog), rename it, choose how adventurous it is (Chill / Curious / Explorer), size, which screen it lives on (with more than one display), light/dark mode, export folders, break reminders, open at login, and your optional Claude API key. Changes apply instantly.
-
-## Roaming
-
-- **Ground & Dock:** walks along the real bottom of the screen and jumps up onto the Dock right where it starts (exact if you allow Accessibility in Settings; estimated otherwise).
-- **Windows (Curious & Explorer, Mac):** jumps onto window tops that aren't covered by other windows. Move the window and it gets startled and leaps off. Maximise/full-screen it → it jumps off. Close/minimise it → it falls (and may land on the window below).
-- **Walls (Explorer):** grabs the side of the screen and climbs, head up, then climbs down or jumps off.
-- Holds still while you're editing or coding, turns to look at you when your mouse comes near, naps when you're away. Drag it anywhere: it lands on whatever is underneath.
-
-## Privacy
-
-Everything is stored locally (`~/Library/Application Support/DeskPet` on Mac, `%APPDATA%\DeskPet` on Windows).
-Browser and chat window titles are never recorded — just the app name.
-Movie, show and song titles are read from the window title in the moment (so the pet can react), cleaned up, and never saved.
-The AI recap is the only thing that leaves your computer, only when you click it, and it only sends the short text summary (app/project names + times).
-
-**It does not record your screen.** On Mac, project names need the **Screen Recording** permission (System Settings → Privacy & Security). macOS requires it to read window titles; the pet never captures your screen. Without it you still get per-app tracking.
+**Building it yourself:** double-click `Build Desk Pet (Mac).command`. How everything works is in [docs/dev.md](docs/dev.md).

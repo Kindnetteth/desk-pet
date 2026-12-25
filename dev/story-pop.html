@@ -1,0 +1,5 @@
+<!doctype html><meta charset="utf-8"><title>The week card in the bubble (dev)</title><style>body{margin:0;display:flex;gap:6px;background:#8aa}iframe{width:330px;height:620px;border:0;background:#cfd8dc}</style><body><iframe id="a" src="/src/index.html"></iframe><iframe id="b" src="/src/index.html"></iframe><script>
+// left: the Week tab with its button. right: the card, as it pops up
+const h=3600,wk=()=>({from:"2026-12-21",to:"2026-12-27",before_seconds:20*h,week:{total_seconds:24.5*h,active_days:5,by_category:[{name:"editing",seconds:16*h}],by_app:[{name:"Premiere Pro",seconds:12*h}],by_project:[{name:"Vlog ep 12",app:"Premiere Pro",category:"editing",seconds:12*h}],finished:[{name:"Vlog ep 12 FINAL.mp4"},{name:"x"}],days:[3,5,4,7.5,5,0,0].map((s,i)=>({date:"2026-12-"+(21+i),seconds:s*h,by_category:[{name:"editing",seconds:s*h}]}))}});
+for(const f of [a,b])f.onload=()=>{const w=f.contentWindow;w.DEMO_WEEK=wk;setTimeout(()=>{w.demo.showRecap(7);if(f===b)setTimeout(()=>w.document.querySelector(".storybtn").click(),700)},900)};
+</script>

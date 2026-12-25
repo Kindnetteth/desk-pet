@@ -8,7 +8,7 @@ fn call(key: &str, model: &str, prompt: &str, max_tokens: u32) -> Result<String,
     let key = key.trim();
     if key.is_empty() {
         return Err(
-            "I need a brain upgrade first 🧠 Add a Claude API key in Settings → AI recaps.".into(),
+            "I need a brain upgrade first. Add a Claude API key in Settings → AI recaps.".into(),
         );
     }
     let body = serde_json::json!({
@@ -29,7 +29,7 @@ fn call(key: &str, model: &str, prompt: &str, max_tokens: u32) -> Result<String,
             v["content"][0]["text"]
                 .as_str()
                 .map(|s| s.trim().to_string())
-                .ok_or_else(|| "Got an empty answer 🤔".to_string())
+                .ok_or_else(|| "Got an empty answer. Try again in a bit?".to_string())
         }
         Err(ureq::Error::Status(code, r)) => {
             let body = r.into_string().unwrap_or_default();

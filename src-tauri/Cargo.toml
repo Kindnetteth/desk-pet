@@ -1,6 +1,6 @@
 [package]
 name = "desk-pet"
-version = "0.9.1"
+version = "1.0.0"
 description = "A tiny desk pet that keeps track of what you work on"
 edition = "2021"
 
@@ -16,6 +16,7 @@ dirs = "5"
 notify = "6"
 active-win-pos-rs = "0.8"
 user-idle = "0.6"
+tauri-plugin-updater = "2"
 ureq = { version = "2", features = ["json"] }
 
 # Keep the app small and light

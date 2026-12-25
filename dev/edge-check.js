@@ -1,0 +1,4 @@
+// Dev tool, paste into dev/poses.html's console: which clips touch the edge of the picture (and get cut off)?
+(async () => { const out = []; for (const p of ["kaze", "ren", "nova", "rook", "lune", "sunny", "hazel", "byte", "shiro", "raiden", "momo"]) for (const n in Acts.CLIPS) { if (n.includes(".") && !n.startsWith(p + ".") && !/^(talk|spin)\./.test(n)) continue; const c = Acts.get(n); let L = 0, R = 0, T = 0;
+  for (let f = 0; f < c.n; f += 2) { const r = PixelPet.render(p, { mode: "k:" + n, phase: f, eyes: "open", tail: 0, hat: "", wear: "", flip: false }), d = r.getContext("2d").getImageData(0, 0, 64, 64).data; let l = 0, q = 0, t = 0; for (let i = 0; i < 64; i++) { l += d[i * 256 + 3] > 0; q += d[i * 256 + 255] > 0; t += d[i * 4 + 3] > 0; } L = Math.max(L, l); R = Math.max(R, q); T = Math.max(T, t); }
+  if (Math.max(L, R, T) > 6) out.push(`${p} ${n} left ${L} right ${R} top ${T}`); await 0; } return out.join("\n") || "none"; })()

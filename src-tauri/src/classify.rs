@@ -29,6 +29,13 @@ pub fn pretty_app(app: &str) -> String {
         ("photoshop", "Photoshop"),
         ("illustrator", "Illustrator"),
         ("fl64", "FL Studio"),
+        ("ableton", "Ableton"),
+        ("logic pro", "Logic Pro"),
+        ("garageband", "GarageBand"),
+        ("final cut", "Final Cut Pro"),
+        ("lightroom", "Lightroom"),
+        ("media encoder", "Media Encoder"),
+        ("bitwig", "Bitwig"),
         ("fl studio", "FL Studio"),
         ("godot", "Godot"),
         ("code", "VS Code"),
@@ -270,6 +277,34 @@ pub fn category(app: &str) -> &'static str {
     }
 }
 
+/// What an app calls itself in its own Info.plist, for the ones we don't know by name. Only the
+/// kinds that are clear: "music" or "video" could be making or just playing.
+#[cfg(target_os = "macos")]
+pub fn says_it_is(path: &Path) -> Option<&'static str> {
+    let app = path.ancestors().find(|p| p.extension().map_or(false, |e| e == "app"))?;
+    let out = std::process::Command::new("/usr/bin/plutil")
+        .args(["-extract", "LSApplicationCategoryType", "raw", "-o", "-"])
+        .arg(app.join("Contents/Info.plist"))
+        .output()
+        .ok()?;
+    kind_of(String::from_utf8_lossy(&out.stdout).trim())
+}
+#[cfg(not(target_os = "macos"))]
+pub fn says_it_is(_: &Path) -> Option<&'static str> {
+    None
+}
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn kind_of(uti: &str) -> Option<&'static str> {
+    let k = uti.strip_prefix("public.app-category.")?;
+    match k {
+        "graphics-design" => Some("design"),
+        "books" => Some("reading"),
+        "social-networking" => Some("chatting"),
+        _ if k.ends_with("games") => Some("gaming"),
+        _ => None,
+    }
+}
+
 /// macOS helpers that pop up for a second (the lock screen, password prompts,
 /// permission dialogs, notification alerts): never what you're "doing".
 pub fn is_system_noise(app: &str) -> bool {
@@ -324,18 +359,33 @@ fn side_window_in(app: &str, title: &str, whole_title: bool) -> bool {
             "browser", "mixer", "plug-ins", "plugins", "plugin", "piano roll", "channel rack", "playlist",
             "export audio/video", "render", "render queue", "project settings", "editor settings", "find",
             "replace", "dialog", "audio settings", "midi settings", "output", "debugger", "inspector", "console",
-            "library", "untitled project", "untitled set", "new project", "welcome", "start", "home", "progress",
+            "library", "track fx editor", "clip fx editor", "untitled project", "untitled set", "new project", "welcome", "start", "home", "progress",
         ];
         if EXACT.contains(&l.as_str()) {
             return true;
         }
         const PREFIX: &[&str] = &[
-            "export ", "render ", "preferences", "settings", "save ", "import ", "bounce ", "please ", "warning",
+            "export ", "render ", "encoding ", "preferences", "settings", "save ", "import ", "bounce ", "please ", "warning",
             "error", "confirm", "loading", "untitled", "new ", "open ", "choose ", "select ",
         ];
         if PREFIX.iter().any(|p| l.starts_with(p)) {
             return true;
         }
+    }
+    if la.contains("photoshop") && !t.contains('.') || la.contains("photoshop") && l.starts_with("camera raw") {
+        // adjustment and layer-style windows: "Curves 5", "Layer Style", "Normal 2"
+        const PS: &[&str] = &[
+            "curves", "levels", "normal", "layer style", "missing profile", "camera raw", "glow", "outer glow", "inner glow", "drop shadow",
+            "hue/saturation", "color balance", "brightness/contrast", "vibrance", "exposure", "gradient map", "color picker", "canvas size",
+            "image size", "before & after", "gaussian blur", "motion blur", "liquify", "neural filters", "new layer", "new document", "export as",
+        ];
+        let base = l.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.' || c == ' ');
+        if PS.contains(&base) {
+            return true;
+        }
+    }
+    if la.contains("steam") && (l == "steam" || l.starts_with("sign in")) {
+        return true;
     }
     if category(app) == "music" {
         // a plugin on a track: "Pro-Q 4/15-Cymatics", "ValhallaVintageVerb/Vox Sides"
@@ -344,7 +394,8 @@ fn side_window_in(app: &str, title: &str, whole_title: bool) -> bool {
         }
         // Ableton's main window always says "Ableton Live"; anything else is a plugin
         // window, a meter, a dialog...
-        if whole_title && la.contains("ableton") && !l.contains("ableton") {
+        // (on a Mac it may only say "MySet [MySet Project]")
+        if whole_title && la.contains("ableton") && !l.contains("ableton") && !l.ends_with(" project]") {
             return true;
         }
         // FL Studio's main window has "FL Studio" (or the .flp) in it
@@ -484,9 +535,9 @@ pub fn project(app: &str, title: &str) -> String {
     }
 
     // Any token that looks like a project file -> its name without extension
-    let lt = title.to_lowercase();
+    // (searched in the title itself: a lowercased copy can be longer, and cutting there crashes)
     for ext in PROJECT_EXTS {
-        if let Some(idx) = lt.find(ext) {
+        if let Some(idx) = find_ci(title, ext) {
             let before = &title[..idx];
             // walk back to the start of the file name (stop at path separators / separators)
             let start = before
@@ -863,7 +914,7 @@ fn read_num(s: &str, from: usize) -> Option<(u32, usize)> {
     }
     let mut n = 0u32;
     while i < b.len() && b[i].is_ascii_digit() {
-        n = n * 10 + (b[i] - b'0') as u32;
+        n = n.saturating_mul(10).saturating_add((b[i] - b'0') as u32);
         i += 1;
     }
     Some((n, i))
@@ -894,7 +945,7 @@ fn parse_episode(s: &str) -> Option<(usize, usize, u32, u32)> {
             let mut j = i + 1;
             let mut season = 0u32;
             while j < b.len() && b[j].is_ascii_digit() {
-                season = season * 10 + (b[j] - b'0') as u32;
+                season = season.saturating_mul(10).saturating_add((b[j] - b'0') as u32);
                 j += 1;
             }
             let mut k = j;
@@ -909,7 +960,7 @@ fn parse_episode(s: &str) -> Option<(usize, usize, u32, u32)> {
                 let mut l = k + 1;
                 let mut ep = 0u32;
                 while l < b.len() && b[l].is_ascii_digit() {
-                    ep = ep * 10 + (b[l] - b'0') as u32;
+                    ep = ep.saturating_mul(10).saturating_add((b[l] - b'0') as u32);
                     l += 1;
                 }
                 if season <= 99 && ep <= 999 {
@@ -925,16 +976,16 @@ fn parse_episode(s: &str) -> Option<(usize, usize, u32, u32)> {
         if (b[i] == b'x' || b[i] == b'X') && b[i - 1].is_ascii_digit() && b[i + 1].is_ascii_digit() {
             let mut start = i - 1;
             let mut season = (b[start] - b'0') as u32;
-            let mut mul = 10;
+            let mut mul = 10u32;
             while start > 0 && b[start - 1].is_ascii_digit() {
                 start -= 1;
-                season += (b[start] - b'0') as u32 * mul;
-                mul *= 10;
+                season = season.saturating_add(((b[start] - b'0') as u32).saturating_mul(mul));
+                mul = mul.saturating_mul(10);
             }
             let mut end = i + 1;
             let mut ep = 0u32;
             while end < b.len() && b[end].is_ascii_digit() {
-                ep = ep * 10 + (b[end] - b'0') as u32;
+                ep = ep.saturating_mul(10).saturating_add((b[end] - b'0') as u32);
                 end += 1;
             }
             if season <= 99 && ep <= 999 {
@@ -1638,6 +1689,9 @@ mod tests {
             assert_eq!(project(live, t), "", "{t}");
             assert!(side_window(live, t), "{t}");
         }
+        assert_eq!(project(live, "TRASH [TRASH Project]"), "TRASH");
+        assert_eq!(tidy_project("Premiere Pro", "Track Fx Editor"), "");
+        assert_eq!(tidy_project("Premiere Pro", "Encoding TUTORIAL_ROUGH_CUT"), "");
         assert_eq!(project("Godot", "Please Confirm..."), "");
         assert_eq!(project("Godot", "Breakout (DEBUG)"), "Breakout");
         assert_eq!(project("Godot", "Open World - Godot Engine"), "Open World");
@@ -1658,5 +1712,38 @@ mod tests {
         assert!(is_system_noise("SecurityAgent"));
         assert!(is_system_noise("UserNotificationCenter"));
         assert!(!is_system_noise("Finder"));
+    }
+
+    // Window titles can hold anything. No title may ever crash the app, whatever letters it has.
+    #[test]
+    fn apps_say_what_they_are_and_dialogs_are_not_projects() {
+        assert_eq!((kind_of("public.app-category.games"), kind_of("public.app-category.puzzle-games")), (Some("gaming"), Some("gaming")));
+        assert_eq!((kind_of("public.app-category.music"), kind_of("")), (None, None));
+        for w in ["Curves 5", "Camera Raw 17.0", "Layer Style", "Normal 2", "Before & After"] {
+            assert_eq!(tidy_project("Photoshop", w), "", "{w}");
+        }
+        for w in ["SUMMER THUMBNAIL", "Big Update V2", "Curves of Paris"] {
+            assert_eq!(tidy_project("Photoshop", w), w);
+        }
+        assert_eq!(tidy_project("Steam Helper", "Steam"), "");
+    }
+    #[test]
+    fn odd_titles_never_crash() {
+        let bits = ["İ", "ẞ", "K", "é", "🎬", "日本語", "ﬁ", " - ", " — ", " | ", " • ", ".prproj", ".flp", ".psd", ".mkv", ".mp4", ".blend", ".als", "S02E03", "1x02", "Season 2 Episode 3", "Episode ", "episode 7", "[Group] ", "(1080p)", "(", ")", "[", "]", "{", "2024", "1080p", "Netflix", "YouTube", "(IINA)", "/", "\\", "\"", "*", "●", " @ 66%", "Untitled", "a", "The", "Zoom Meeting", "Meet", " ", ".", "_", "12", "99999999999", "\u{200e}", "\u{0301}", "Part ", "(DEBUG)", "Twitch", "· "];
+        let apps = ["Adobe Premiere Pro 2025", "FL Studio", "Photoshop", "Ableton Live 12", "IINA", "VLC", "Google Chrome", "Safari", "Spotify", "Music", "Godot", "Blender", "Code", "Terminal", "Finder", "Discord", "zoom.us", "Unknown İ App", "", "YouTube", "Netflix", "Podcasts", "Claude", "Figma", "Xcode", "Logic Pro"];
+        let mut r: u64 = 0x9e3779b97f4a7c15;
+        let mut next = |n: usize| { r ^= r << 13; r ^= r >> 7; r ^= r << 17; (r % n as u64) as usize };
+        let mut bad: Vec<String> = vec![];
+        std::panic::set_hook(Box::new(|_| {}));
+        for _ in 0..60_000 {
+            let app = apps[next(apps.len())];
+            let t: String = (0..1 + next(7)).map(|_| bits[next(bits.len())]).collect();
+            let ok = std::panic::catch_unwind(|| {
+                let _ = (project(app, &t), media(app, &t), file_in_title(&t), title_edited(&t), in_call(app, &t), spotify_song(app, &t), side_window(app, &t), tidy_project(app, &t), pretty_app(&t), category(&t), is_system_noise(&t));
+            }).is_ok();
+            if !ok && bad.len() < 12 { bad.push(format!("{app:?} {t:?}")); }
+        }
+        let _ = std::panic::take_hook();
+        assert!(bad.is_empty(), "crashed on:\n{}", bad.join("\n"));
     }
 }

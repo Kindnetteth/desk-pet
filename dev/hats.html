@@ -1,0 +1,5 @@
+<!doctype html><meta charset="utf-8"><title>Hats on one pet (dev)</title><body style="background:#8aa;margin:6px;display:flex;flex-wrap:wrap;gap:3px"><script src="../src/pixel.js"></script><script>
+// Dev tool: ?pet=frog&px=100 every hat in every pose of one pet
+const q=new URLSearchParams(location.search),px=q.get("px")||100;
+for(const [m,p] of [["front",0],["stand",0],["sit",0],["walk",1],["air",0],["crouch",0],["sleep",0]])for(const w of ["","beanie","cap","crown","tophat","wizard","party","santa","beret","hardhat","sunhat"]){const c=PixelPet.render(q.get("pet")||"frog",{mode:m,phase:p,tail:0,eyes:"open",hat:"",wear:w?"head:"+w:"",flip:false}),d=document.createElement("canvas");d.width=c.width;d.height=c.height;d.getContext("2d").drawImage(c,0,0);d.style.cssText=`width:${px}px;height:${px}px;image-rendering:pixelated;background:#cfd8dc`;document.body.append(d)}
+</script>

@@ -1,0 +1,6 @@
+<!doctype html><meta charset="utf-8"><title>Neckwear on every animal (dev)</title><!-- ?wear=neck:scarf -->
+<style>body{margin:0;background:#cfd8dc;font:10px sans-serif;display:grid;grid-template-columns:repeat(9,1fr);gap:2px}canvas{width:58px;height:58px;image-rendering:pixelated}div{background:#e8eef0}b{display:block}</style><body>
+<script src="/src/pixel.js"></script><script>
+const wear=new URLSearchParams(location.search).get("wear")||"neck:scarf";
+for(const id in PETS)if(PixelPet.render(id,{mode:"front",phase:1,tail:0,eyes:"open",hat:"",wear:""}).width===32){const d=document.createElement("div"),b=document.createElement("b");b.textContent=id;d.append(b);for(const mode of["front","stand"]){const c=PixelPet.render(id,{mode,phase:1,tail:0,eyes:"open",hat:"",wear}),k=document.createElement("canvas");k.width=k.height=32;k.getContext("2d").drawImage(c,0,0);d.append(k)}document.body.append(d)}
+</script>

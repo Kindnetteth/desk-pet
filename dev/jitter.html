@@ -1,0 +1,44 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Cosmetics motion check (dev)</title>
+<!-- Dev tool: finds items that jump around between frames, stray pixels and outline gaps. -->
+<style>body{background:#2a2440;color:#eee;font:12px ui-monospace,monospace;padding:10px}pre{white-space:pre-wrap}</style></head><body><pre id="out">running…</pre>
+<script>document.write('<script src="../src/pixel.js?t=' + Date.now() + '"><\/script>');</script>
+<script>
+const P = PixelPet, N = 32, out = [];
+const px = (c) => c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+const items = []; for (const [slot, list] of Object.entries(P.WEAR)) for (const id of Object.keys(list)) items.push([slot, id]);
+const fp = (id, pose, w) => {
+  const a = px(P.render(id, { ...pose })), b = px(P.render(id, { ...pose, wear: w })), n = Math.sqrt(a.length / 4);
+  const pts = []; for (let i = 0; i < n * n; i++) { const j = i * 4; if (a[j] !== b[j] || a[j + 1] !== b[j + 1] || a[j + 2] !== b[j + 2] || a[j + 3] !== b[j + 3]) pts.push([i % n, (i / n) | 0]); }
+  return { pts, n, b };
+};
+const box = (pts) => pts.length ? [Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1]))] : null;
+const results = {};
+const add = (k, v) => (results[k] ||= []).push(v);
+for (const id of Object.keys(PETS)) for (const [slot, it] of items) {
+  if (!P.fits(id, slot, it)) continue;
+  const w = slot + ":" + it;
+  // 1) walking: the item should move with the body (same shape, same place; the whole sprite bobs together)
+  for (const mode of ["walk", "run"]) {
+    const boxes = [0, 1, 2, 3].map((ph) => box(fp(id, { mode, phase: ph, tail: 0, eyes: "open" }, w).pts));
+    const base = [0, 1, 2, 3].map((ph) => box(fp(id, { mode, phase: ph, tail: 0, eyes: "open" }, "").pts));
+    if (boxes.some((b) => !b)) { add(w + " — vanishes in some " + mode + " frames", id); continue; }
+    const ws = boxes.map((b) => b[2] - b[0]), hs = boxes.map((b) => b[3] - b[1]);
+    if (slot === "head" && (Math.max(...ws) - Math.min(...ws) > 1 || Math.max(...hs) - Math.min(...hs) > 1)) add(w + " — changes size while " + mode + "ing", id + " w" + ws + " h" + hs);
+    const xs = boxes.map((b) => b[0]);
+    if (slot === "head" && Math.max(...xs) - Math.min(...xs) > 1) add(w + " — slides sideways while " + mode + "ing", id + " x" + xs);
+  }
+  // 2) stray pixels: item pixels with no item/pet neighbour (single floating dots)
+  for (const mode of ["stand", "walk", "sit", "sleep", "front", "crouch", "air", "flail", "bow", "run"]) {
+    const { pts, n, b } = fp(id, { mode, phase: 1, tail: 0, eyes: "open" }, w);
+    const solid = (x, y) => x >= 0 && y >= 0 && x < n && y < n && b[(y * n + x) * 4 + 3] > 0;
+    let lone = 0; for (const [x, y] of pts) { if (!solid(x, y)) continue; let k = 0; for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) if (solid(x+dx, y+dy)) k++; if (k === 0) lone++; }
+    if (lone) add(w + " — floating pixels", id + "/" + mode + " (" + lone + ")");
+    // item pixels touching the canvas edge = cut off
+    // (a dark outline pixel on the edge is fine; a coloured one means the outline was cut off)
+    const dark = (x, y) => { const j = (y * n + x) * 4; return b[j] + b[j + 1] + b[j + 2] < 200; };
+    if (pts.some(([x, y]) => (x === 0 || x === n - 1 || y === 0) && !dark(x, y))) add(w + " — cut off at the edge", id + "/" + mode);
+    if (!pts.length) add(w + " — invisible", id + "/" + mode);
+  }
+}
+document.getElementById("out").textContent = Object.entries(results).sort((a, b) => b[1].length - a[1].length).map(([k, v]) => `${k}  [${v.length}]\n   ${v.join(", ")}`).join("\n\n") || "nothing found";
+</script></body></html>

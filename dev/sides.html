@@ -1,0 +1,5 @@
+<!doctype html><meta charset="utf-8"><title>Turning around (dev)</title><style>body{margin:0;background:#cfd8dc;font:11px sans-serif}div{display:inline-block;text-align:center}canvas{image-rendering:pixelated;display:block}</style><script src="../src/acts.js"></script><script src="../src/pixel.js"></script><body><script>
+// each pet: side facing left, facing you after that, facing you after facing right, side facing right
+const q=new URLSearchParams(location.search),px=+q.get("px")||140;
+for(const id of (q.get("pets")||"shiro,sunny,kaze,ren,hazel,rook").split(","))for(const [m,f] of [["stand",1],["front",1],["front",0],["stand",0]]){const s=PixelPet.render(id,{mode:m,phase:1,tail:0,eyes:"open",wear:q.get("wear")||"",flip:!!f}),d=document.createElement("div"),c=document.createElement("canvas");c.width=c.height=s.width;c.getContext("2d").drawImage(s,0,0);c.style.cssText=`width:${px}px;height:${px}px;transform:scaleX(${f?-1:1})`;d.append(c);document.body.append(d)}
+</script>

@@ -26,64 +26,138 @@ let bubbleOpen = false, bubbleShift = 0, hideTimer = null, typeTimer = null;
 let walkTimer = null, walking = false;
 let homeX = 0, held = false, pendingWalk = null; // where the host wants me; picked up?
 let afterWalk = null; // a pose the host asked for while I was walking
-let state = { mode: "stand", eyes: "open", hat: "" };
+let state = { mode: "stand", eyes: "open", hat: "", wear: "" };
 let ws = { x: NaN, y: NaN, w: 0, h: 0 };
 
-function setFacing(d) { if (!d) return; facing = d > 0 ? 1 : -1; flipEl.style.transform = `scaleX(${facing})`; }
+function setFacing(d) { if (!d) return; facing = d > 0 ? 1 : -1; flipEl.style.transform = `scaleX(${facing})`; if (sprite) sprite.set({ flip: facing < 0 }); }
 function pose(p) {
   Object.assign(state, p);
-  if (sprite) sprite.set({ mode: state.mode, eyes: state.eyes, hat: state.hat });
+  if (sprite && !playing) sprite.set({ mode: state.mode, eyes: state.eyes, hat: state.hat, wear: state.wear, phase: null });
 }
 
-async function setWin(wx, wy, ww, wh) {
-  wx = Math.round(wx); wy = Math.round(wy); ww = Math.round(ww); wh = Math.round(wh);
-  const jobs = [];
-  if (ww !== ws.w || wh !== ws.h) jobs.push(win.setSize(new DPI.LogicalSize(ww, wh)));
-  if (wx !== ws.x || wy !== ws.y) jobs.push(win.setPosition(new DPI.LogicalPosition(wx, wy)));
+// room above the friend inside its window, so hops and ears never get cut off
+const headPad = () => Math.round(S * 0.22);
+// The friend's window is one big clear strip along the floor (the same one your pet uses while
+// it's here): the friend walks, talks and runs around inside it, and the window itself never
+// moves or resizes, so nothing can flicker. Off the edge of the strip is off the screen, so it
+// walks in and out of view by itself. Clicks go through, except right on the friend.
+let strip = null, off = { x: 0, y: 0 }, passOn = false;
+let onSized = null, realWin = null; // (same trick as the main pet: new size and new spot in the same frame)
+window.addEventListener("resize", () => { if (onSized && Math.abs(innerWidth - onSized.w) < 1 && Math.abs(innerHeight - onSized.h) < 1) onSized.done(); });
+function placeWrap(px, py) {
+  off = { x: px, y: py };
+  Object.assign(wrap.style, { left: px + "px", top: py + "px", width: S + "px", height: S + "px" });
+}
+// put the pet's box at this spot on the screen
+async function setWin(px, py) {
+  if (strip) return placeWrap(Math.round(px * 2) / 2 - strip.x, Math.round(py * 2) / 2 - strip.y);
+  return frameWin(Math.round(px), Math.round(py - headPad()), S, S + headPad(), () => placeWrap(0, headPad()));
+}
+const winQueue = window.WinQueue();
+async function frameWin(wx, wy, ww, wh, apply) {
   ws = { x: wx, y: wy, w: ww, h: wh };
-  try { await Promise.all(jobs); } catch {}
+  return winQueue.run(() => !realWin || realWin.w !== ww || realWin.h !== wh, async (resized) => {
+    const moved = !realWin || realWin.x !== wx || realWin.y !== wy;
+    if (!resized) apply();
+    if (!resized && !moved) return;
+    const was = realWin; realWin = { x: wx, y: wy, w: ww, h: wh };
+    const go = async () => {
+      const drawn = resized && new Promise((res) => {
+        const me = { w: ww, h: wh, done: () => { if (onSized !== me) return; onSized = null; clearTimeout(t); apply(); res(); } }, t = setTimeout(() => me.done(), 150);
+        onSized = me;
+      });
+      try { await T.core.invoke("place_window", { x: wx, y: wy, w: ww, h: wh }); } catch {}
+      if (drawn) await drawn;
+    };
+    if (resized && was && sprite && !held && window.Cover) return window.Cover.during({ x: was.x + (parseFloat(wrap.style.left) || 0), y: was.y + (parseFloat(wrap.style.top) || 0), S, canvas: sprite.canvas, flip: facing < 0, el: stage }, go);
+    return go();
+  });
 }
-
-// The window never leaves the host's screen: right next door could be another
-// monitor (or a full-screen app on it). Walking in or out past the edge, the
-// window waits at the edge and the pet slides into / out of view inside it.
-const boxX = (px, w = S) => clamp(px, area.x0, Math.max(area.x0, area.x1 - w));
-async function walkFrame(dy) {
-  const px = x - S / 2, wx = boxX(px);
-  // move the window first, then the sprite inside it, so they never disagree for a frame
-  await setWin(wx, feet - S - dy, S, S);
-  wrap.style.left = px - wx + "px";
+const setPass = (on) => { if (passOn === on) return; passOn = on; T.core.invoke("set_passthrough", { on }).catch(() => {}); };
+let home = null; // the strip to go back to after being carried around
+async function toStrip() {
+  if (!home) return layout();
+  const a = strip = home;
+  await frameWin(a.x, a.y, a.w, a.h, () => placeWrap(Math.round(x - S / 2) - a.x, Math.round(feet - S) - a.y));
+  (async () => {
+    while (strip === a) {
+      let p = null;
+      try { p = await T.core.invoke("pointer"); } catch {}
+      if (strip !== a) break;
+      if (p && !p[2]) { const mx = p[0] - a.x - off.x, my = p[1] - a.y - off.y; setPass(!(mx > 0 && mx < S && my > 0 && my < S)); }
+      await sleep(50);
+    }
+  })();
 }
-const frames = (n) => new Promise((r) => { const f = () => (--n <= 0 ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); });
+function leaveStrip() { strip = null; setPass(false); }
+const walkFrame = (dy) => setWin(x - S / 2, feet - S - dy);
+// (macOS draws no frames at all for a hidden window, so never wait on them for long:
+// that kept visiting friends invisible for their whole visit)
+const frames = (n) => Promise.race([sleep(150), new Promise((r) => { const f = () => (--n <= 0 ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); })]);
 
-// same layout rules as the main pet: the window is just the pet, plus the bubble while talking
+// where the friend stands, and its bubble if it's talking
 async function layout() {
-  if (held) return; // you're carrying me: the carry loop owns the window
+  if (held || playing) return; // you're carrying me (or a chase is on): that owns my spot
   const px = x - S / 2, py = feet - S;
-  let wx = boxX(px), wy = py, ww = S, wh = S, bh = 0, ov = 0, bw = BUBBLE_W, bx = 0;
-  if (bubbleOpen) {
-    bw = bubble.offsetWidth || BUBBLE_W;
-    bh = bubble.offsetHeight + 20;
-    ov = S * 0.12;
-    // lean away from the host, but keep the tail over this pet; the window wraps pet + bubble
-    const shift = Math.sign(bubbleShift) * Math.min(Math.abs(bubbleShift), bw / 2 - 26);
-    bx = clamp(px + S / 2 - bw / 2 + shift, area.x0 + 12, area.x1 - bw - 12); // room for the pixel border + shadow
-    wx = Math.min(px, bx) - 10;
-    ww = Math.max(px + S, bx + bw) + 10 - wx;
-    wx = boxX(wx, ww);
-    wh = S + bh - ov;
-    wy = py - bh + ov;
-  }
-  const off = { x: px - wx, y: py - wy };
-  await setWin(wx, wy, ww, wh);
-  Object.assign(wrap.style, { left: off.x + "px", top: off.y + "px", width: S + "px", height: S + "px" });
-  if (bubbleOpen) {
-    const bl = Math.round(bx - wx);
-    bubble.style.left = bl + "px";
-    bubble.style.top = off.y - bh + ov + 8 + "px";
-    bubble.style.setProperty("--tail", clamp(off.x + S / 2 - bl, 16, bw - 16) + "px");
-  }
+  await setWin(px, py);
+  if (!bubbleOpen || !strip) return;
+  const bw = bubble.offsetWidth || BUBBLE_W, bh = bubble.offsetHeight + 20, ov = S * 0.12;
+  // lean away from the host, but keep the tail over this pet
+  const shift = Math.sign(bubbleShift) * Math.min(Math.abs(bubbleShift), bw / 2 - 26);
+  const bl = Math.round(clamp(px + S / 2 - bw / 2 + shift, area.x0 + 12, area.x1 - bw - 12) - strip.x);
+  bubble.style.left = bl + "px";
+  bubble.style.top = off.y - bh + ov + 8 + "px";
+  bubble.style.setProperty("--tail", clamp(off.x + S / 2 - bl, 16, bw - 16) + "px");
 }
+
+// a feeling acted out on the spot (feel.js)
+async function feel(kind) {
+  if (!sprite || walking || held || playing) return;
+  const me = ++gestN, d = facing;
+  await window.Feel.play({ id: species, kind, S, d, host: petHost, sprite, face: setFacing, alive: () => me === gestN && !walking && !held && !playing });
+  if (me === gestN && !walking && !held && !playing) { setFacing(d); pose({ mode: "stand", eyes: "open" }); }
+}
+// talking with its hands (acts.js), while it stands there
+let gestN = 0;
+async function gesture(name) {
+  const c = window.Acts && window.Acts.get(name), me = ++gestN, t0 = Date.now(); if (!c || !sprite) return;
+  while (me === gestN && !playing && !walking && !held && state.mode === "stand") {
+    const i = Math.floor(((Date.now() - t0) / 1000) * window.Acts.FPS); if (i >= c.n) break;
+    sprite.set({ mode: "k:" + name, phase: i, eyes: c.frames[i].e }); petHost.style.translate = c.frames[i].up ? `0 ${-Math.round((c.frames[i].up * S) / 64)}px` : ""; await sleep(50);
+  }
+  petHost.style.translate = ""; if (me === gestN && !playing) pose({});
+}
+// my half of a chase: worked out from the same seed as your pet's half, played on the same clock
+let playing = 0, playN = 0;
+async function chase(o, t0, id) {
+  const me = ++playN;
+  if (held || !strip) { emit("arrived", { id }); return; }
+  walking = false; clearTimeout(walkTimer);
+  if (bubbleOpen) hideBubble();
+  playing = me;
+  if (o.scene !== "exit") homeX = o.home.b;
+  const track = window.Moves.make(o);
+  window.Moves.warm(species, track.b, { hat: state.hat, wear: state.wear });
+  let at = null;
+  await window.Moves.play(track, "b", t0, (q) => {
+    at = q; x = q.x;
+    setFacing(q.d);
+    petHost.style.visibility = q.m === "gone" ? "hidden" : "";
+    if (q.m !== "gone") sprite.set({ mode: q.m, phase: q.p, eyes: q.e });
+    petHost.style.rotate = q.r ? q.r + "deg" : "";
+    petHost.style.scale = q.q && q.q !== 1 ? `${2 - q.q} ${q.q}` : "";
+    setWin(q.x - S / 2, q.f - S);
+  }, (q) => stageFx(q), () => playing === me && strip && !held);
+  petHost.style.visibility = "";
+  petHost.style.rotate = "";
+  petHost.style.scale = "";
+  const mine = playing === me;
+  if (mine && o.scene === "exit") { petHost.style.visibility = "hidden"; playing = 0; emit("arrived", { id }); return; } // (gone home)
+  if (mine) playing = 0;
+  if (mine && at && !held) { pose({ mode: "stand", eyes: "open" }); if (afterWalk) { const a = afterWalk; afterWalk = null; if (a.facing) setFacing(a.facing); } layout(); }
+  emit("arrived", { id });
+}
+const stageFx = (q) => { if (strip) window.Fx.cue({ layer: $("#stage-fx"), over: stage, x: strip.x, y: strip.y, S, sprite: () => sprite.canvas }, q); };
 
 // the same body motion as the main pet: hoppers hop, waddlers waddle, floaters float
 function gaitMotion(now, fast) {
@@ -103,10 +177,12 @@ function walk(to, speed, id) {
   homeX = to;
   if (held) { pendingWalk = { speed, id }; return; } // being carried: go there once I'm put down
   clearTimeout(walkTimer);
+  playing = 0;
   walking = true;
   const dir = Math.sign(to - x) || facing;
   setFacing(dir);
   pose({ mode: speed > 150 ? "run" : "walk" }); // fast = a proper gallop
+  if (speed > 150 && bubbleOpen) hideBubble();
   let last = performance.now();
   const tick = () => {
     if (!walking) return;
@@ -128,7 +204,7 @@ function walk(to, speed, id) {
     petHost.style.rotate = m.rot ? m.rot + "deg" : "";
     if (!bubbleOpen) walkFrame(m.dy);
     else layout();
-    walkTimer = setTimeout(tick, m.dy ? 35 : 50);
+    walkTimer = setTimeout(tick, speed > 120 ? 16 : m.dy ? 35 : 50); // (running: smooth, not in jumps)
   };
   tick();
 }
@@ -220,9 +296,9 @@ T.event.listen("visitor-cmd", async (e) => {
       x = c.x; homeX = c.x; feet = c.feet; area = c.area || area;
       bubbleShift = c.bubbleShift || 0;
       if (c.theme) document.documentElement.dataset.theme = c.theme; else delete document.documentElement.dataset.theme;
-      state.hat = c.hat || "";
+      state.hat = c.hat || ""; state.wear = c.wear || "";
       if (!sprite) sprite = window.PixelPet.create(petHost, species);
-      sprite.set({ species, mode: "stand", eyes: "open", hat: state.hat });
+      sprite.set({ species, mode: "stand", eyes: "open", hat: state.hat, wear: state.wear });
       setFacing(c.facing || 1);
       if (c.poof) $("#pet-host").style.visibility = "hidden";
       // invisible until the first real frame is on screen: otherwise macOS can show
@@ -230,7 +306,8 @@ T.event.listen("visitor-cmd", async (e) => {
       // hops to just off the edge and walks in
       stage.style.transition = "none";
       stage.style.opacity = "0";
-      await layout();
+      home = c.stage || null;
+      if (home) await toStrip(); else await layout();
       await frames(2);
       try { await win.show(); } catch {}
       await frames(2);
@@ -239,22 +316,24 @@ T.event.listen("visitor-cmd", async (e) => {
       emit("shown");
       break;
     }
+    case "chase": chase(c.o, c.t0, c.id); break;
     case "walk": walk(c.x, c.speed || 110, c.id); break;
     case "stop": walking = false; clearTimeout(walkTimer); pose({ mode: "stand" }); break;
     case "pose":
       // mid-walk (or being carried) I keep facing where I'm going: turning around now would
       // look like walking backwards. Apply the turn / pose once I've stopped.
-      if (walking || held) { afterWalk = { ...(afterWalk || {}), ...c }; if (c.eyes) pose({ eyes: c.eyes }); if (c.mood !== undefined) setMood(c.mood); break; }
+      if (walking || held || playing) { afterWalk = { ...(afterWalk || {}), ...c }; if (c.eyes) pose({ eyes: c.eyes }); if (c.mood !== undefined) setMood(c.mood); break; }
       if (c.facing) setFacing(c.facing);
       pose({ mode: c.mode || state.mode, eyes: c.eyes || state.eyes });
       if (c.mood !== undefined) setMood(c.mood);
       break;
-    case "say": say(c.text, c.ms, c.who); break;
+    case "say": say(c.text, c.ms, c.who); if (c.act) gesture(c.act); break;
+    case "feel": feel(c.kind); break;
     case "shift": bubbleShift = c.x || 0; if (bubbleOpen) layout(); break; // which way to lean the bubble (away from the host)
     case "hush": hideBubble(); break;
     case "particle": for (let i = 0; i < (c.n || 1); i++) particle(c.name, i * 160); break;
     case "squish": wrap.classList.remove("squish"); void wrap.offsetWidth; wrap.classList.add("squish"); break;
-    case "poof": while (held) await sleep(60); await hideBubble(); await poof(false); emit("gone"); break;
+    case "poof": playing = 0; while (held) await sleep(60); await hideBubble(); await poof(false); emit("gone"); break;
   }
 });
 
@@ -262,30 +341,31 @@ T.event.listen("visitor-cmd", async (e) => {
 let lastPoke = 0, press = null;
 wrap.addEventListener("mousedown", (e) => {
   if (e.button !== 0 || held) return;
-  press = { x: e.screenX, y: e.screenY, gx: e.clientX - parseFloat(wrap.style.left || 0), gy: e.clientY - parseFloat(wrap.style.top || 0) };
+  press = { x: e.screenX, y: e.screenY, gx: e.clientX - off.x, gy: e.clientY - off.y };
 });
 window.addEventListener("mousemove", (e) => {
   if (!press || held) return;
   if (!(e.buttons & 1)) { press = null; return; }
-  if (Math.hypot(e.screenX - press.x, e.screenY - press.y) > 4) { const g = press; press = null; carry(g); }
+  if (Math.hypot(e.screenX - press.x, e.screenY - press.y) > 4) { const g = press; press = null; carry({ x: g.gx, y: g.gy }); } // (the spot on the pet you grabbed, not on the screen)
 });
 window.addEventListener("mouseup", () => {
   if (!press) return;
   press = null;
   if (Date.now() - lastPoke < 1500) return;
   lastPoke = Date.now();
-  wrap.classList.remove("squish"); void wrap.offsetWidth; wrap.classList.add("squish");
-  for (let i = 0; i < 3; i++) particle("heart", i * 140);
+  feel("love");
   emit("poked");
 });
 
 async function carry(grab) {
-  held = true;
+  held = true; window.Cover.drop();
+  playing = 0;
+  const from = { x: (strip ? strip.x : ws.x) + off.x, y: (strip ? strip.y : ws.y) + off.y };
+  leaveStrip();
   walking = false; clearTimeout(walkTimer);
   if (bubbleOpen) { bubbleSeq++; bubbleOpen = false; bubble.classList.add("hidden"); clearTimeout(hideTimer); clearInterval(typeTimer); wrap.classList.remove("talking"); }
   // shrink the window to just the pet, right where it is, before following the cursor
-  await setWin(x - S / 2, feet - S, S, S);
-  Object.assign(wrap.style, { left: "0px", top: "0px" });
+  await setWin(from.x, from.y);
   pose({ mode: "front", eyes: "surprised" }); // held: looking at you, dangling
   wrap.classList.add("held");
   emit("grabbed");
@@ -297,7 +377,7 @@ async function carry(grab) {
     const wx = p[0] - grab.x, wy = p[1] - grab.y; // (logical points already)
     samples.push({ x: wx, y: wy, t: performance.now() });
     if (samples.length > 40) samples.shift();
-    await setWin(wx, wy, S, S);
+    await setWin(wx, wy);
     await sleep(12);
   }
   wrap.classList.remove("held");
@@ -314,9 +394,9 @@ async function carry(grab) {
       if (Math.hypot(ax, ay) > best) { best = Math.hypot(ax, ay); vx = ax; vy = ay; }
     }
   }
-  await fly(ws.x, ws.y, clamp(vx, -2600, 2600), clamp(vy, -2600, 2600));
+  await fly(ws.x, ws.y + headPad(), clamp(vx, -2600, 2600), clamp(vy, -2600, 2600)); // (the window starts headPad above the pet)
   held = false;
-  await layout();
+  await toStrip();
   emit("dropped");
   pose({ mode: "stand", eyes: "open" });
   // back over to the host
@@ -328,7 +408,7 @@ async function carry(grab) {
 
 // fall (or fly) back down to the floor: bonk off the screen edges, bounce, skid
 async function fly(px, py, vx, vy) {
-  let wx = px, wy = py, last = performance.now(), bounces = 0;
+  let wx = px, wy = py, last = performance.now(), bounces = 0, flyRot = 0;
   const fl = window.PixelPet.flight(species);
   pose({ mode: fl.pose || "air", eyes: "surprised" });
   const floor = feet - S, t0 = last;
@@ -342,18 +422,21 @@ async function fly(px, py, vx, vy) {
     if (area.y0 != null && wy < area.y0) { wy = area.y0; vy = Math.abs(vy) * 0.35; }
     if (Math.abs(vx) > 30) setFacing(Math.sign(vx));
     // leapers point along the arc; round and floaty ones wobble; slimes hold still
-    const rot = fl.tilt ? Math.max(-fl.tilt, Math.min(fl.tilt, Math.atan2(vy, Math.abs(vx) + 260) * 57.3)) : fl.wobble ? Math.sin((now - t0) / 70) * fl.wobble : 0;
+    // eases toward a lean (no rocking back and forth)
+    const target = fl.tilt ? Math.max(-fl.tilt, Math.min(fl.tilt, Math.atan2(vy, Math.abs(vx) + 260) * 57.3)) : fl.wobble ? Math.max(-fl.wobble, Math.min(fl.wobble, (vx / 900) * fl.wobble * facing)) : 0;
+    flyRot += (target - flyRot) * Math.min(1, dt * 7);
+    const rot = flyRot;
     petHost.style.rotate = Math.round(rot) + "deg";
     if (wy >= floor && vy > 0) {
       wy = floor;
       if (vy > 950 && bounces < 2) { land(vy * 0.7, Math.sign(vx)); vy = -vy * 0.32; vx *= 0.7; bounces++; continue; }
       break;
     }
-    await setWin(wx, wy, S, S);
+    await setWin(wx, wy);
   }
   petHost.style.rotate = "";
   // touch down: feet on the ground, squash, dust (same as the main pet)
-  await setWin(wx, floor, S, S);
+  await setWin(wx, floor);
   pose({ mode: "crouch" });
   const slide = Math.abs(vx) > 140;
   land(vy, slide ? Math.sign(vx) : 0);
@@ -373,7 +456,7 @@ async function fly(px, py, vx, vy) {
       const nx = clamp(wx + vx * dt, area.x0, area.x1 - S);
       if (nx === wx) break;
       wx = nx;
-      await setWin(wx, floor, S, S);
+      await setWin(wx, floor);
     }
     petHost.style.rotate = "4deg";
     await sleep(90);

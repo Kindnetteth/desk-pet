@@ -36,31 +36,31 @@ const bubbleActions = $("#bubble-actions");
 const sparkles = $("#sparkles");
 
 const CAT = {
-  editing:  { emoji: "🎬", mood: "focus", label: "Editing" },
-  music:    { emoji: "🎧", mood: "music", label: "Music" },
-  design:   { emoji: "🎨", mood: "focus", label: "Design" },
-  coding:   { emoji: "💻", mood: "focus", label: "Code / game dev" },
-  gaming:   { emoji: "🎮", mood: "happy", label: "Gaming" },
-  browsing: { emoji: "🔎", mood: "idle",  label: "Browsing" },
-  chatting: { emoji: "💬", mood: "idle",  label: "Chatting" },
-  listening:{ emoji: "🎧", mood: "music", label: "Listening" },
-  watching: { emoji: "🍿", mood: "happy", label: "Watching" },
-  reading:  { emoji: "📖", mood: "idle",  label: "Reading" },
-  other:    { emoji: "",   mood: "idle",  label: "Other" },
+  editing:  { mood: "focus", label: "Editing" },
+  music:    { mood: "music", label: "Music" },
+  design:   { mood: "focus", label: "Design" },
+  coding:   { mood: "focus", label: "Code / game dev" },
+  gaming:   { mood: "happy", label: "Gaming" },
+  browsing: { mood: "idle",  label: "Browsing" },
+  chatting: { mood: "idle",  label: "Chatting" },
+  listening:{ mood: "music", label: "Listening" },
+  watching: { mood: "happy", label: "Watching" },
+  reading:  { mood: "idle",  label: "Reading" },
+  other:    { mood: "idle",  label: "Other" },
 };
 // What kind of moment is this? Rust decides the scene; the pet only picks a face,
 // lines and behaviour from it. `look()` falls back to category for older data.
 const SCENE = {
-  work:      { emoji: "🎬", mood: "focus", label: "Working" },
-  watching:  { emoji: "🍿", mood: "happy", label: "Watching" },
-  listening: { emoji: "🎧", mood: "music", label: "Listening" },
-  gaming:    { emoji: "🎮", mood: "happy", label: "Gaming" },
-  meeting:   { emoji: "📞", mood: "idle",  label: "In a call" },
-  reading:   { emoji: "📖", mood: "idle",  label: "Reading" },
-  browsing:  { emoji: "🔎", mood: "idle",  label: "Browsing" },
-  chatting:  { emoji: "💬", mood: "idle",  label: "Chatting" },
-  other:     { emoji: "",   mood: "idle",  label: "Other" },
-  away:      { emoji: "",   mood: "sleepy", label: "Away" },
+  work:      { mood: "focus", label: "Working" },
+  watching:  { mood: "happy", label: "Watching" },
+  listening: { mood: "music", label: "Listening" },
+  gaming:    { mood: "happy", label: "Gaming" },
+  meeting:   { mood: "idle",  label: "In a call" },
+  reading:   { mood: "idle",  label: "Reading" },
+  browsing:  { mood: "idle",  label: "Browsing" },
+  chatting:  { mood: "idle",  label: "Chatting" },
+  other:     { mood: "idle",  label: "Other" },
+  away:      { mood: "sleepy", label: "Away" },
 };
 // how each personality moves: energy (how often it does things), speed, nap (how
 // often it naps), curious (checks out new windows), social (comes over to you), shy (keeps its distance)
@@ -90,6 +90,17 @@ const MOVE = {
   wise:    { energy: 0.8, speed: 0.95, nap: 0.2,  curious: 0.5, social: 0.3 },
   blob:    { energy: 1.2, speed: 0.9,  nap: 0.15, curious: 0.7, social: 0.6 },
   robot:   { energy: 1.1, speed: 1.1,  nap: 0.05, curious: 0.9, social: 0.4 },
+  hero:    { energy: 1.4, speed: 1.25, nap: 0.05, curious: 0.8, social: 0.7 },
+  captain: { energy: 1,   speed: 1,    nap: 0.1,  curious: 0.6, social: 0.5 },
+  noir:    { energy: 0.8, speed: 0.9,  nap: 0.2,  curious: 0.9, social: 0.3 },
+  ninja:   { energy: 1.2, speed: 1.35, nap: 0.1,  curious: 0.8, social: 0.2 },
+  spirit:  { energy: 0.7, speed: 0.85, nap: 0.3, curious: 0.6, social: 0.4 },
+  storm:   { energy: 0.8, speed: 1.4,  nap: 0.4,  curious: 0.4, social: 0.4 },
+  brawler: { energy: 1.5, speed: 1.2,  nap: 0.15, curious: 0.8, social: 0.9 },
+  vampire: { energy: 0.9, speed: 1,    nap: 0.3,  curious: 0.5, social: 0.5 },
+  idol:    { energy: 1.4, speed: 1.15, nap: 0.05, curious: 0.7, social: 0.9 },
+  witch:   { energy: 0.9, speed: 0.95, nap: 0.2,  curious: 0.8, social: 0.4 },
+  gamer:   { energy: 1.1, speed: 1.2,  nap: 0.15, curious: 0.7, social: 0.5 },
 };
 const prof = () => MOVE[window.Voice.voiceOf(window.PixelPet.resolve(settings.species))] || MOVE.sassy;
 let napping = false, napUntil = 0, energy = 100, lastBehaveAt = performance.now();
@@ -137,7 +148,7 @@ function applyMood() {
   }
   if (typeof focusEnd !== "undefined" && focusEnd && !walking && mood !== "sleepy") { mode = "sit"; if (eyes === "open") eyes = "focus"; }
   // turn and look at you when your mouse is near, you pet it, or it's talking to you
-  const lookAtYou = hovering || bubbleOpen || (typeof nearCursor !== "undefined" && nearCursor);
+  const lookAtYou = hovering || (!(typeof visit !== "undefined" && visit) && (bubbleOpen || (typeof nearCursor !== "undefined" && nearCursor)));
   if (!walking && !falling && mode !== "sleep" && lookAtYou) mode = "front";
   if (place && place.s === "wall") mode = walking ? "walk" : "stand"; // clinging to the wall
   if (typeof caught !== "undefined" && caught) mode = "front"; // caught in mid-air: dangling from your hand
@@ -145,8 +156,38 @@ function applyMood() {
   else if (landPose) mode = landPose; // touching down / skidding: feet on the ground
   else if (falling) mode = (flight && flight.pose) || "air"; // thrown or falling: its own flying style
   else if (dragging) mode = "front"; // held: looking at you, swinging from your hand
-  sprite.set({ mode, eyes });
+  if (((typeof scripted !== "undefined" && scripted) || feeling || posing) && !dragging && !walking && !falling && !jumping) return;
+  easeInto(mode, eyes);
 }
+// Sitting down, lying down, getting up: through a crouch, with a little give at the end, never a snap.
+let easing = null;
+const RESTING = new Set(["stand", "sit", "front", "sleep"]), SAME = new Set(["front sit", "sit front"]);
+const NO_LAP = new Set(["frog", "slime", "penguin", "duck", "robot", "ghost", "owl", "bunny"]); // (they look the same sitting as standing)
+function easeInto(mode, eyes) {
+  const from = easing ? "crouch" : sprite.state.mode, person = sprite.canvas.width > 32, pair = from + " " + mode;
+  if (easing && easing.mode === mode && !walking && !bubbleOpen) { easing.eyes = eyes; return; }
+  if (easing) { clearTimeout(easing.t); easing = null; }
+  const plain = walking || bubbleOpen || falling || dragging || jumping || from === mode || !RESTING.has(from) || !RESTING.has(mode) || (place && place.s === "wall") || (tempMood && tempMood !== "happy")
+    || (person ? !pair.includes("sit") && !pair.includes("sleep") : SAME.has(pair) || (NO_LAP.has(species()) && !pair.includes("sleep")));
+  if (plain) { sprite.set({ mode, eyes, phase: walking ? legPhase : null }); return; }
+  sprite.set({ mode: "crouch", eyes, phase: null });
+  const me = (easing = { mode, eyes, t: setTimeout(() => {
+    if (easing !== me) return; easing = null;
+    if (sprite.state.mode !== "crouch" || scripted || feeling || posing || walking || falling || dragging || jumping) return; // (something else took over)
+    sprite.set({ mode: me.mode, eyes: me.eyes, phase: null }); bounce("settle", 300);
+  }, 120) });
+}
+// a short squash on the pet itself: settle (coming to rest) · perk (noticing you)
+function bounce(name, ms) { wrap.classList.remove("settle", "perk"); void wrap.offsetWidth; wrap.classList.add(name); setTimeout(() => wrap.classList.remove(name), ms); }
+// Breathing: a slow rise and fall in a few small steps, so it never sits there like a statue
+// (and never redraws in between). Off on battery saver and whenever it's busy.
+let breathIn = false;
+setInterval(() => {
+  if (!sprite) return;
+  const calm = !document.hidden && !saver && !walking && !dragging && !falling && !jumping && !scripted && !feeling && !posing && !arena && !hovering && place && place.s !== "wall";
+  breathIn = calm && !breathIn;
+  sprite.canvas.style.scale = breathIn ? (sprite.state.mode === "sleep" ? "1.02 .955" : "1.008 .978") : "";
+}, 1700);
 function setTempMood(mood, ms) {
   tempMood = mood;
   clearTimeout(tempMoodTimer);
@@ -176,11 +217,16 @@ function particle(name, delay = 0, dx = rand(-10, 10), dy = -rand(26, 40)) {
     setTimeout(() => el.remove(), 1600);
   }, delay);
 }
-function burst(n = 8) {
-  for (let i = 0; i < n; i++) {
-    const a = (Math.PI * 2 * i) / n;
-    particle(i % 2 ? "spark" : "heart", i * 40, Math.cos(a) * S * 0.4, Math.sin(a) * S * 0.35 - 10);
-  }
+// how it feels, acted out its own way (feel.js): win · love · sad · small
+let feeling = 0, feelN = 0, posing = 0, poseN = 0;
+async function feel(kind) {
+  if (!sprite || !place || place.s === "wall" || scripted || walking || dragging || falling || jumping || napping || (visit && visit.sitting)) return false;
+  const me = ++feelN; feeling = me; actingN++;
+  const ok = () => me === feelN && !scripted && !walking && !dragging && !falling && !jumping && !napping;
+  const d = facing;
+  try { await window.Feel.play({ id: species(), kind, S, d, host: petHost, sprite, face: setFacing, alive: ok }); }
+  finally { if (me === feelN) { feeling = 0; if (!walking && !dragging && !falling) setFacing(d); sprite.set({ phase: null }); applyMood(); } }
+  return true;
 }
 // little stars circling over its head (after a bonk), gone after ~2 seconds
 function seeStars() {
@@ -198,7 +244,6 @@ function seeStars() {
     stars.forEach((st, i) => { const a = t * 7 + (i / 3) * Math.PI * 2; st.style.left = Math.round(Math.cos(a) * r) + "px"; st.style.top = Math.round(Math.sin(a) * r * 0.4) + "px"; });
   }, 40);
 }
-function hearts() { for (let i = 0; i < 4; i++) particle("heart", i * 140); }
 function squish() {
   wrap.classList.add("squish");
   setTimeout(() => wrap.classList.remove("squish"), 360);
@@ -356,6 +401,8 @@ function groundAt(x) {
   }
   return { s: "ground", x, lvl: "floor" };
 }
+// on the floor where the Dock is, or up on a Dock that has gone
+const misplaced = () => !!place && place.s === "ground" && place.lvl !== groundAt(place.x).lvl;
 function clampPlace() {
   if (place.s === "free") {
     place.x = clamp(place.x, area.x0, area.x1 - S);
@@ -384,18 +431,20 @@ function setFacing(dir) {
   if (!dir || (place && place.s === "wall")) return;
   facing = dir > 0 ? 1 : -1;
   flipEl.style.transform = `scaleX(${facing})`;
+  if (sprite) sprite.set({ flip: facing < 0 }); // (one-sided things, like a flower over one ear, show or hide)
 }
 // climbing pose: head up, paws on the wall (no spinning, it just grabs on)
 // dir: -1 = climbing up (head up), 1 = climbing down (head down)
 let wallDir = -1;
 function setWallPose(side, dir = -1) {
   rotEl.style.transition = "none";
-  if (!side) { rotEl.style.transform = ""; flipEl.style.transform = `scaleX(${facing})`; wallDir = -1; return; }
+  if (!side) { rotEl.style.transform = ""; flipEl.style.transform = `scaleX(${facing})`; wallDir = -1; if (sprite) sprite.set({ flip: facing < 0 }); return; }
   wallDir = dir;
   flipEl.style.transform = "";
   rotEl.style.transform = side === "left"
     ? (dir < 0 ? "rotate(90deg) scaleX(-1)" : "rotate(90deg)")
     : (dir < 0 ? "rotate(-90deg)" : "rotate(-90deg) scaleX(-1)");
+  if (sprite) sprite.set({ flip: rotEl.style.transform.includes("scaleX(-1)") });
 }
 
 const seenWins = new Set();
@@ -416,7 +465,7 @@ async function refreshWins() {
     const now = performance.now();
     for (const w of wins) {
       if (!seenWins.has(w.id)) {
-        if (seenWins.size && w.stand !== false) freshWin = { id: w.id, at: now };
+        if (seenWins.size && w.stand !== false) { freshWin = { id: w.id, at: now }; happened("opened", 12e3); }
         seenWins.add(w.id);
       }
     }
@@ -480,60 +529,141 @@ async function refreshMonitor() {
     ? { x: wk.position.x / sf, y: wk.position.y / sf, w: wk.size.width / sf, h: wk.size.height / sf }
     : { x: frame.x, y: frame.y + (IS_MAC ? 25 : 0), w: frame.w, h: frame.h - (IS_MAC ? 25 : 48) };
   // Windows/Linux: the taskbar spans its whole edge, so the usable area is exact
-  area = { x0: vis.x, y0: vis.y, x1: vis.x + vis.w, y1: vis.y + vis.h };
-  dock = null;
-  dockExact = false;
-  if (!IS_MAC) return;
+  // (all of it changes in one go at the end: while macOS is still answering, the old Dock counts)
+  const set = (a, d = null, exact = false) => { area = a; dock = d; dockExact = exact; };
+  const usable = { x0: vis.x, y0: vis.y, x1: vis.x + vis.w, y1: vis.y + vis.h };
+  if (!IS_MAC) return set(usable);
 
   const tB = frame.y + frame.h - (vis.y + vis.h), tL = vis.x - frame.x, tR = frame.x + frame.w - (vis.x + vis.w);
-  if (tL > 8 || tR > 8) return; // Dock on the side: stay in the usable area, never behind it
-  area = { x0: frame.x, y0: vis.y, x1: frame.x + frame.w, y1: frame.y + frame.h };
-  if (tB <= 8) return; // Dock hidden: the real screen bottom is the floor
+  if (tL > 8 || tR > 8) return set(usable); // Dock on the side: stay in the usable area, never behind it
+  const full = { x0: frame.x, y0: vis.y, x1: frame.x + frame.w, y1: frame.y + frame.h };
+  if (tB <= 8) return set(full); // Dock hidden: the real screen bottom is the floor
   const top = vis.y + vis.h;
   let r = null;
   try { r = await invoke("dock_rect"); } catch {}
-  if (r && r.w > 20 && r.x < area.x1 && r.x + r.w > area.x0) {
-    dock = { x: r.x - 4, y: top, w: r.w + 8 };
-    dockExact = true;
-    return;
+  if (r && r.w > 20 && r.x < full.x1 && r.x + r.w > full.x0) {
+    return set(full, { x: r.x - 4, y: top, w: r.w + 8 }, true);
   }
   let info = null;
   try { info = await invoke("dock_info"); } catch {}
   if (info && info.edge === "bottom") {
     const L = Math.min(info.length, frame.w);
-    dock = { x: frame.x + frame.w / 2 - L / 2, y: top, w: L };
+    set(full, { x: frame.x + frame.w / 2 - L / 2, y: top, w: L });
   } else {
-    area = { x0: vis.x, y0: vis.y, x1: vis.x + vis.w, y1: vis.y + vis.h }; // unknown Dock: stay above it
+    set(usable); // unknown Dock: stay above it
   }
 }
 
-async function setWin(x, y, w, h) {
+// room above the pet inside its window, so hops, bounces and long ears never get cut off
+const headPad = () => Math.round(S * 0.22);
+// where the pet sits inside its window
+function placeWrap(x, y) {
+  const css = wrap.style, l = x + "px", t = y + "px", s = S + "px";
+  if (css.left !== l) css.left = l;
+  if (css.top !== t) css.top = t;
+  if (css.width !== s) { css.width = s; css.height = s; }
+}
+// Resizing without a flicker: the window and what's drawn in it have to change in the same
+// frame. The browser tells us the new size just before it draws the first frame at that size,
+// so that's when the pet (and bubble) take their new spots.
+let onSized = null, realWin = null; // (realWin: where the window is right now)
+window.addEventListener("resize", () => { if (onSized && Math.abs(innerWidth - onSized.w) < 1 && Math.abs(innerHeight - onSized.h) < 1) onSized.done(); });
+async function setWin(x, y, w, h, apply) {
+  if (Math.round(w) === S && Math.round(h) === S) { // just the pet
+    if (arena) { petOff = { x: Math.round(x * 2) / 2 - arena.x, y: Math.round(y * 2) / 2 - arena.y }; if (DEMO || (realWin && realWin.w === arena.w)) placeWrap(petOff.x, petOff.y); return; } // (still growing: it's put there once the window has)
+    y -= headPad(); h += headPad(); // (add the headroom)
+    petOff = { x: 0, y: headPad() };
+    apply = () => placeWrap(0, headPad());
+  }
   x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h);
   programmaticUntil = performance.now() + 500;
-  if (DEMO) {
-    winState = { x, y, w, h };
-    Object.assign(stage.style, { left: x + "px", top: y + "px", width: w + "px", height: h + "px" });
-    return;
-  }
-  const jobs = [];
-  if (w !== winState.w || h !== winState.h) jobs.push(win.setSize(new DPI.LogicalSize(w, h)));
-  if (x !== winState.x || y !== winState.y) jobs.push(win.setPosition(new DPI.LogicalPosition(x, y)));
   winState = { x, y, w, h };
-  try { await Promise.all(jobs); } catch (e) { console.error(e); }
+  if (DEMO) { Object.assign(stage.style, { left: x + "px", top: y + "px", width: w + "px", height: h + "px" }); apply && apply(); return; }
+  return winQueue.run(() => !realWin || realWin.w !== w || realWin.h !== h, async (resized) => {
+    const moved = !realWin || realWin.x !== x || realWin.y !== y;
+    if (!resized) apply && apply();
+    if (!resized && !moved) return;
+    const was = realWin; realWin = { x, y, w, h };
+    const go = async () => {
+      const drawn = resized && new Promise((res) => {
+        const me = { w, h, done: () => { if (onSized !== me) return; onSized = null; clearTimeout(t); apply && apply(); res(); } }, t = setTimeout(() => me.done(), 150);
+        onSized = me;
+      });
+      try { await invoke("place_window", { x, y, w, h }); } catch (e) { console.error(e); }
+      if (drawn) await drawn;
+    };
+    // changing size while standing still: a picture holds the pet's place until the page has caught up
+    if (resized && was && sprite && !dragging && !falling && !jumping && !walking && window.Cover)
+      return window.Cover.during({ x: was.x + (parseFloat(wrap.style.left) || 0), y: was.y + (parseFloat(wrap.style.top) || 0), S, canvas: sprite.canvas, flip: facing < 0, el: stage }, go);
+    return go();
+  });
 }
+const winQueue = window.WinQueue();
 
-let layoutSeq = 0;
+// ---------------------------------------------------------------- the stage
+// While a friend is over (or your pet is showing off) its window becomes one big clear strip
+// along the floor, and the pet moves around inside it. Nothing is resized or moved with every
+// line of a chat or step of a chase, so nothing can flicker, and it all runs smoother. Clicks
+// go straight through it, except right on the pet or its speech bubble.
+let scripted = 0; // a chase or a trick is playing: it decides every pose until it's done
+let arena = null, passOn = false;
+const setPass = (on) => { if (DEMO || passOn === on) return; passOn = on; invoke("set_passthrough", { on }).catch(() => {}); };
+async function openArena(feet) {
+  if (arena) return;
+  const r = lastRect || petRect();
+  const y0 = Math.round(Math.max(area.y0 - headPad(), feet - S - 520)), y1 = Math.round(Math.min(area.y1, feet + 300));
+  const a = { x: Math.round(area.x0), y: y0, w: Math.round(area.x1 - area.x0), h: y1 - y0 };
+  arena = a; if (window.__monkey) a.by = new Error().stack;
+  petOff = { x: r.x - a.x, y: r.y - a.y };
+  await setWin(a.x, a.y, a.w, a.h, () => placeWrap(petOff.x, petOff.y));
+  (async () => {
+    while (arena === a) {
+      let p = null;
+      try { p = await invoke("pointer"); } catch {}
+      if (arena !== a) break;
+      if (p && !p[2]) { // (never switch in the middle of a click or a drag)
+        const x = p[0] - a.x, y = p[1] - a.y, b = bubbleOpen ? bubble.getBoundingClientRect() : null;
+        const onPet = x > petOff.x && x < petOff.x + S && y > petOff.y && y < petOff.y + S;
+        setPass(!(onPet || (b && x > b.left - 6 && x < b.right + 6 && y > b.top - 6 && y < b.bottom + 6)));
+      }
+      await sleep(50);
+    }
+  })();
+}
+// back to a pet-sized window: the next setWin / layout shrinks it
+function leaveArena() { if (!arena) return; arena = null; setPass(false); }
+async function closeArena() { if (!arena) return; leaveArena(); await layout(); }
+
+// empty rows above the pet's head in its current frame (0..31)
+function headroom() {
+  // in the middle of a happy bounce the head is low for a moment: leave room for where it comes back to
+  const now = topOf(sprite && sprite.canvas);
+  return feeling ? Math.min(now, topOf(window.PixelPet.render(species(), { ...sprite.state, mode: "front", phase: 1 }))) : now;
+}
+function topOf(c) {
+  try {
+    const n = c.width, d = c.getContext("2d").getImageData(0, 0, n, n).data; // (the people are drawn at 64, the animals at 32)
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (d[(y * n + x) * 4 + 3] > 0) return (y * 32) / n;
+  } catch {}
+  return 4;
+}
+let layoutSeq = 0, walkHeadroom = null;
 async function layout(prOverride) {
   const seq = ++layoutSeq;
-  const pr = prOverride || petRect();
-  let wx = pr.x, wy = pr.y, ww = S, wh = S;
+  const pr = prOverride || (scripted && lastRect) || petRect();
+  let wx = pr.x, wy = pr.y - headPad(), ww = S, wh = S + headPad();
   let bh = 0, ov = 0, bw = BUBBLE_W, bx = 0;
   if (bubbleOpen) {
     bw = bubble.offsetWidth || BUBBLE_W; // short lines get a small bubble
-    bh = bubble.offsetHeight + 20; // room for the pixel border, shadow and tail
+    bh = bubble.offsetHeight + 16; // room for the pixel border, the stepped tail and its shadow
     bubbleAbove = pr.y - area.y0 > bh + 20;
     // the sprite has headroom at the top of its box; let the bubble tuck into it
-    ov = bubbleAbove && place.s !== "wall" ? S * 0.12 : -6;
+    // tuck the tail right down to the top of this pet's head (a frog is much
+    // shorter than a cat with ears), measured from the sprite itself
+    // (measured once per walk: the head bobs with every step, and following it would
+    // resize the window on every step too)
+    if (!walking || walkHeadroom == null) walkHeadroom = headroom();
+    ov = bubbleAbove && place.s !== "wall" ? Math.max(0, Math.round((S * walkHeadroom) / 32 - 6)) : -6;
     // where the bubble sits: over the pet, leaning away from a visiting friend
     // (but never so far its tail can't point at the pet), kept on screen
     const shift = visit ? -visit.side * Math.min(S * 0.55, bw / 2 - 26) : 0;
@@ -541,25 +671,24 @@ async function layout(prOverride) {
     // the window wraps both the pet and the bubble, so neither ever gets cut off
     wx = Math.min(pr.x, bx) - 10;
     ww = Math.max(pr.x + S, bx + bw) + 10 - wx;
-    wh = S + bh - ov;
-    wy = clamp(bubbleAbove ? pr.y - bh + ov : pr.y, area.y0, area.y1 - wh);
+    wh = S + bh - ov + (bubbleAbove ? 0 : headPad());
+    wy = clamp(bubbleAbove ? pr.y - bh + ov : pr.y - headPad(), area.y0 - headPad(), area.y1 - wh);
   }
+  if (arena) { wx = arena.x; wy = arena.y; ww = arena.w; wh = arena.h; }
+  wx = Math.round(wx); wy = Math.round(wy); // (the pet's spot inside is measured from where the window really is)
   const off = { x: pr.x - wx, y: pr.y - wy };
-  const resized = ww !== winState.w || wh !== winState.h;
-  if (resized) stage.style.opacity = "0";
-  await setWin(wx, wy, ww, wh);
-  if (seq !== layoutSeq) return;
   petOff = off;
   lastRect = { ...pr };
-  Object.assign(wrap.style, { left: off.x + "px", top: off.y + "px", width: S + "px", height: S + "px" });
-  if (bubbleOpen) {
+  const below = !bubbleAbove, open = bubbleOpen;
+  await setWin(wx, wy, ww, wh, () => {
+    placeWrap(off.x, off.y); // (always: the window is this size now, whatever comes after)
+    if (!open) return;
     const bl = Math.round(bx - wx);
     bubble.style.left = bl + "px";
-    bubble.style.top = (bubbleAbove ? off.y - bh + ov + 8 : off.y + S - ov + 12) + "px";
+    bubble.style.top = (below ? off.y + S - ov + 12 : off.y - bh + ov + 8) + "px"; // (off.y includes the headroom)
     bubble.style.setProperty("--tail", clamp(off.x + S / 2 - bl, 16, bw - 16) + "px");
-    bubble.classList.toggle("below", !bubbleAbove);
-  }
-  requestAnimationFrame(() => { stage.style.opacity = "1"; });
+    bubble.classList.toggle("below", below);
+  });
 }
 
 function savePlace() {
@@ -585,19 +714,29 @@ let lastWalkTick = 0;
 // waddle, bears and friends roll along. Returns { dy: px up, rot: degrees }.
 const gait = () => window.PixelPet.gait(species());
 let gaitRot = 0;
+// (everything follows the ground it covers, so the feet never slide: legDist is how far it has walked)
+let legDist = 0, legPhase = null, hopT = 0;
+const hopper = () => gait() === "hop" || gait() === "bounce";
+const HOP_REST = 0.32; // the part of every hop spent on the ground, gathering
 function gaitMotion(now, fast) {
   const g = gait();
   if (g === "hop" || g === "bounce") {
-    const per = g === "hop" ? (fast ? 340 : 520) : (fast ? 280 : 420);
-    const t = (now % per) / per;
-    const h = S * (g === "hop" ? (fast ? 0.3 : 0.17) : (fast ? 0.16 : 0.09));
-    return { dy: Math.sin(Math.PI * t) * h, rot: 0, t };
+    const q = (hopT - HOP_REST) / (1 - HOP_REST); // only forward while it's in the air
+    return { dy: q > 0 ? Math.sin(Math.PI * q) * S * (g === "hop" ? (fast ? 0.24 : 0.07) : (fast ? 0.18 : 0.11)) : 0, rot: 0 };
   }
   if (g === "float") return { dy: S * 0.07 + Math.sin(now / 240) * S * 0.04, rot: fast ? -6 : 0 };
+  const step = (legDist / (S * (fast ? 0.56 : 0.2))) * Math.PI * 2; // one full step, left and right
   // a gentle side-to-side rock on short quick steps (penguins barely tilt; ducks a bit more)
-  if (g === "waddle") { const amp = species() === "duck" ? 4.5 : 3; return { dy: 0, rot: Math.round(Math.sin(now / (fast ? 55 : 85)) * amp * 10) / 10 }; }
-  if (g === "lumber") return { dy: Math.abs(Math.sin(now / (fast ? 90 : 140))) * 2, rot: Math.sin(now / (fast ? 90 : 140)) * 2.5 };
+  if (g === "waddle") return { dy: 0, rot: Math.round(Math.sin(step) * (species() === "duck" ? 4.5 : 3) * 10) / 10 };
+  if (g === "lumber") return { dy: Math.abs(Math.sin(step / 2)) * 2, rot: Math.round(Math.sin(step / 2) * 25) / 10 };
   return { dy: 0, rot: 0 };
+}
+// which drawing of the walk belongs to where it is now
+function stepLegs(fast) {
+  const person = sprite.canvas.width > 32;
+  if (hopper() && !fast) { const q = (hopT - HOP_REST) / (1 - HOP_REST); legPhase = gait() === "bounce" ? (q < 0 ? 1 : 2) : q < 0 ? 0 : q < 0.2 ? 1 : q < 0.8 ? 2 : 3; }
+  else legPhase = Math.floor(legDist / (S * (person ? (fast ? 0.12 : 0.042) : fast ? 0.14 : 0.05))) % (person ? 8 : 4);
+  const m = sprite.state.mode; if ((m === "walk" || m === "run") && sprite.state.phase !== legPhase) sprite.set({ phase: legPhase });
 }
 function setGaitRot(r) { if (r !== gaitRot) { gaitRot = r; petHost.style.rotate = r ? r + "deg" : ""; } }
 // a jump layered on top of walking (pounces during chase): px above the surface
@@ -623,19 +762,24 @@ function walkTo(target, done, opts = {}) {
   rest = "stand";
   applyMood();
   let dir = Math.sign(target - alongOf()) || facing;
+  // the characters turn round through the front instead of flipping over
+  let turning = facing !== dir && !opts.follow && place.s !== "wall" && sprite && sprite.canvas.width > 32 ? performance.now() + 100 : 0;
   setFacing(dir);
+  if (turning) sprite.set({ mode: "front", phase: null });
+  hopT = 0; legDist = 0;
   const base = ({ chill: 34, curious: 48, explorer: 60 }[settings.roam_level] || 48) * prof().speed * (opts.speed || 1);
   const speed = place.s === "wall" ? base * 0.6 : base;
   running = place.s !== "wall" && speed > 140;
   let vel = 0; // chase: current speed (px/s), accelerating toward the target
   const top = opts.run ? opts.run * prof().speed : 0;
   let last = performance.now();
-  const startedAt = last;
+  let startedAt = last;
   let busy = false;
   const tick = () => {
     if (!walking) return;
     const now = performance.now();
     lastWalkTick = now;
+    if (turning) { if (now < turning) { walkTimer = setTimeout(tick, 16); return; } turning = 0; startedAt = last = now; applyMood(); }
     if (opts.follow && !hop) {
       const t = opts.follow();
       if (t == null) { walkDone = null; stopWalking(); done && done(); return; }
@@ -656,6 +800,9 @@ function walkTo(target, done, opts = {}) {
     energy = Math.max(0, energy - 0.02);
     const dt = Math.min(0.08, (now - last) / 1000);
     last = now;
+    const before = alongOf(), hops = hopper() && !top && !hop && !lift && place.s !== "wall";
+    if (hops) hopT = (hopT + dt / (running ? 0.42 : 0.62)) % 1;
+    const airborne = hops && hopT > HOP_REST;
     let rect;
     if (hop) {
       const t = Math.min(1, (now - hop.t0) / hop.dur);
@@ -677,7 +824,8 @@ function walkTo(target, done, opts = {}) {
         if (Math.abs(vel) > 30 && Math.sign(vel) !== facing && !hop) setFacing(Math.sign(vel));
       } else {
         const ease = opts.follow ? 1 : Math.min(1, 0.45 + (now - startedAt) / 350) * clamp(left / 26, 0.35, 1);
-        setAlong(alongOf() + dir * speed * ease * dt);
+        if (!hops) setAlong(alongOf() + dir * speed * ease * dt);
+        else if (airborne) { const x = alongOf() + (dir * speed * dt) / (1 - HOP_REST); setAlong(opts.follow ? x : dir > 0 ? Math.min(x, target) : Math.max(x, target)); }
       }
       if (place.s === "ground" && dock) {
         // step up onto the Dock when my nose reaches it; hop down once I'm past its edge
@@ -694,6 +842,8 @@ function walkTo(target, done, opts = {}) {
       const r = range();
       const v = clamp(alongOf(), r.min, r.max);
       setAlong(v);
+      legDist += Math.abs(v - before);
+      stepLegs(running);
       rect = hop ? { x: place.x - S / 2, y: hop.fromY - S } : petRect();
       if (lift && !hop) rect = { x: rect.x, y: rect.y - liftAt(now) };
       else if (!hop && place.s !== "wall") {
@@ -701,7 +851,7 @@ function walkTo(target, done, opts = {}) {
         rect = { x: rect.x, y: rect.y - m.dy };
         setGaitRot(m.rot);
       }
-      if (!hop && !opts.follow && ((dir > 0 && v >= Math.min(target, r.max)) || (dir < 0 && v <= Math.max(target, r.min)))) {
+      if (!hop && !airborne && !opts.follow && ((dir > 0 && v >= Math.min(target, r.max)) || (dir < 0 && v <= Math.max(target, r.min)))) {
         setAlong(dir > 0 ? Math.min(target, v) : Math.max(target, v));
         lastRect = petRect();
         if (bubbleOpen) layout(); else setWin(lastRect.x, lastRect.y, S, S);
@@ -714,7 +864,7 @@ function walkTo(target, done, opts = {}) {
     lastRect = rect;
     // (talking while walking: the window carries the speech bubble along)
     if (!busy) { busy = true; (bubbleOpen ? layout(rect) : setWin(rect.x, rect.y, S, S)).finally(() => (busy = false)); }
-    walkTimer = setTimeout(tick, lift || opts.follow ? 30 : ["hop", "bounce", "float"].includes(gait()) ? 35 : 50); // every step moves a real window
+    walkTimer = setTimeout(tick, saver ? 33 : running || top || hop || lift ? 16 : 22); // (about one pixel a step, whatever the speed)
   };
   tick();
 }
@@ -729,6 +879,7 @@ function stopWalking() {
   setGaitRot(0);
   if (!walking) return;
   walking = false;
+  legPhase = null;
   settleWalk();
   if (hop) { place = { s: "ground", x: hop.toX, lvl: hop.lvl }; hop = null; }
   clearTimeout(walkTimer);
@@ -751,7 +902,6 @@ let caught = false;
 const grabbed = () => caught || dragging;
 function stopMidAir(x, y) {
   place = { s: "free", x, y };
-  petOff = { x: 0, y: 0 };
   lift = null;
   landPose = null;
   flight = null;
@@ -769,8 +919,7 @@ async function jumpInner(dest, opts) {
   if (bubbleOpen) closeBubbleQuiet();
   const from = { x: winState.x + petOff.x, y: winState.y + petOff.y };
   const wasWall = place.s === "wall";
-  petOff = { x: 0, y: 0 };
-  Object.assign(wrap.style, { left: "0px", top: "0px" });
+  leaveArena();
   await setWin(from.x, from.y, S, S);
   const tmp = place; place = dest; const to = petRect(); place = tmp;
   if (wasWall) { setWallPose(null); }
@@ -788,7 +937,7 @@ async function jumpInner(dest, opts) {
     const t = Math.min(1, (performance.now() - t0) / dur);
     const x = from.x + (to.x - from.x) * t;
     const y = (1 - t) * (1 - t) * from.y + 2 * (1 - t) * t * c + t * t * to.y;
-    if (grabbed()) { jumping = false; return stopMidAir(winState.x, winState.y); }
+    if (grabbed()) { jumping = false; return stopMidAir(winState.x + petOff.x, winState.y + petOff.y); }
     await setWin(x, y, S, S);
     if (t >= 1) break;
   }
@@ -814,8 +963,7 @@ async function fallInner(px, py) {
   setWallPose(null);
   if (bubbleOpen) closeBubbleQuiet();
   place = { s: "free", x: px, y: py };
-  petOff = { x: 0, y: 0 };
-  Object.assign(wrap.style, { left: "0px", top: "0px" });
+  leaveArena();
   setTempMood("surprised", 1600);
   await refreshWins();
   const dest = landingBelow(px + S / 2, py + S);
@@ -828,7 +976,7 @@ async function fallInner(px, py) {
     last = now;
     v += 2400 * dt;
     y = Math.min(destFeet - S, y + v * dt);
-    if (grabbed()) return stopMidAir(px, winState.y);
+    if (grabbed()) return stopMidAir(px, winState.y + petOff.y);
     await setWin(px, y, S, S);
   }
   place = dest;
@@ -992,7 +1140,8 @@ function scheduleBehavior(ms) {
     const [a, b] = { chill: [40, 90], curious: [18, 40], explorer: [10, 24] }[settings.roam_level] || [12, 30];
     ms = rand(a, b) * 1000 / prof().energy;
     // you're deep in work → I'll keep quieter and not distract you
-    if (["editing", "coding", "design", "music"].includes(activity.category)) ms *= 1.6;
+    let busyWork = false; try { busyWork = working(); } catch {} // (startup: defined further down)
+    if (busyWork) ms *= 2.5;
     if (saver) ms *= 3; // battery saver: does things a third as often
   }
   behaveTimer = setTimeout(behave, ms);
@@ -1025,8 +1174,9 @@ setInterval(() => {
 
 async function behave() {
   lastBehaveAt = performance.now();
-  const busy = bubbleOpen || dragging || walking || falling || jumping || hovering || playing || visit;
+  const busy = posing || scripted || bubbleOpen || dragging || walking || falling || jumping || hovering || visit;
   if (busy || !place) return scheduleBehavior();
+  if (hiddenUntil || ducked) return scheduleBehavior(20000); // out of sight: nothing to do
   if (focusEnd) return scheduleBehavior(15000); // guarding your focus session
   if (inCall()) return scheduleBehavior(20000); // you're on a call: sit still
   if (activity.state === "sleepy") {
@@ -1034,6 +1184,20 @@ async function behave() {
     return scheduleBehavior();
   }
   if (napping) return scheduleBehavior(20000);
+  // you're working (editing, music, design, code): stay calm and out of the way. Off your
+  // windows, no zoomies, no wandering over to your mouse; just sit, stretch, a short stroll
+  if (working()) {
+    if (place.s === "wall") { await jumpOffWall(); return scheduleBehavior(); }
+    if (place.s === "ledge") { await hopDown(); return scheduleBehavior(); }
+    if (settings.roam && place.s === "ground" && Math.random() < 0.15) {
+      const r = range(), t = clamp(place.x + rand(-140, 140), r.min, r.max);
+      if (Math.abs(t - place.x) > 40) { walkTo(t, () => { rest = "sit"; applyMood(); scheduleBehavior(); }); return; }
+    }
+    rest = pick(["sit", "sit", "stand", "sleep"].slice(0, energy < 50 ? 4 : 3));
+    applyMood();
+    if (performance.now() > nextAct && due("working")) await respond("working"); // (arms crossed, tea, thinking along: a pose, never a show)
+    return scheduleBehavior();
+  }
   const P = prof();
   // tired → nap somewhere (sleepy personalities more often)
   if (place.s !== "wall" && (energy < 25 || Math.random() < P.nap * 0.25)) {
@@ -1084,11 +1248,12 @@ async function behave() {
   if (lvl === "explorer" && place.s === "ground" && roll > 0.82) {
     if (await tryWall()) return scheduleBehavior(rand(2000, 5000));
   }
-  // its own little habits: zoomies, stretches, looking around…
-  if (Math.random() < 0.38 && (await quirk())) return scheduleBehavior();
+  // something it has a reason for: it's late, there's music, you've gone quiet…
+  if (performance.now() > nextAct && !pending) { const L = standing(); if (L.length && (await respond(pick(L)))) return scheduleBehavior(); }
+  const H = window.Life.habit(species());
   // sometimes just sit down, or turn and look at you
   if (Math.random() < 0.3 / P.energy) {
-    rest = pick(["sit", "stand", "front", "front"].filter((r) => r !== rest));
+    const seats = [...H.seat, "front"].filter((r) => r !== rest && r !== "sleep"); rest = pick(seats.length ? seats : ["sit"]);
     if (Math.random() < 0.5) setFacing(-facing);
     applyMood();
     return scheduleBehavior();
@@ -1098,116 +1263,88 @@ async function behave() {
   const d = rand(60, maxD) * (Math.random() < 0.5 ? -1 : 1);
   let target = alongOf() + d;
   if (target < r.min || target > r.max) target = alongOf() - d;
-  const dash = Math.abs(target - alongOf()) > 160 && Math.random() < 0.15 + P.energy * 0.25;
-  walkTo(target, () => { if (Math.random() < 0.5) { rest = pick(["sit", "front"]); applyMood(); } scheduleBehavior(); }, { speed: dash ? 3.4 : 1 });
-}
-
-// ---------- quirks: each personality has its own little habits
-const QUIRKS = {
-  sassy: ["snub", "groom", "bow"], mystic: ["look", "spark"], derp: ["zoomies", "hop", "bow"], clever: ["look", "pace", "leap"],
-  dramatic: ["pose", "hop", "smoke"], sweet: ["binky", "binky", "wave"], proper: ["look", "wave"], zen: ["leap", "leap", "meditate"],
-  hype: ["zoomies", "bow"], cozy: ["stretch", "groom"], snacky: ["munch", "zoomies"], chill: ["stretch", "meditate"],
-  sleepy: ["stretch", "yawn"], shy: ["peek", "hop"], chaos: ["zoomies", "spin"], bamboo: ["munch", "stretch"],
-  fluffy: ["hop", "stretch"], foodie: ["munch", "look"], drowsy: ["yawn", "stretch"], sneaky: ["peek", "look"],
-  smiley: ["hop", "wave"], majestic: ["pose", "spark"], wise: ["look", "meditate"], blob: ["hop", "spin"], robot: ["look", "spark"],
-};
-// show off: each kind of animal's signature move, on demand
-async function doTrick() {
-  if (!place || dragging || falling || jumping || visit) return;
-  if (place.s === "wall") await jumpOffWall();
-  if (napping) wake();
-  stopWalking();
-  clearTimeout(behaveTimer);
-  const g = gait(), r = range(), x0 = alongOf();
-  const far = clamp(x0 + (x0 < (r.min + r.max) / 2 ? 1 : -1) * rand(220, 320), r.min, r.max);
-  setTempMood("happy", 4000);
-  if (g === "hop" || g === "bounce") {
-    await leapInPlace(S * 1.1);            // a big leap…
-    await walkHost(far, 3.6);               // …then hop-dash across
-    await leapInPlace(S * 0.6);
-  } else if (g === "bound" || g === "dog") {
-    rest = "bow"; applyMood(); await sleep(700); // play bow…
-    await walkHost(far, 4.2);               // …zoomies at a full gallop
-    hopOnce(); await sleep(300);
-    await walkHost(x0, 4);
-  } else {
-    await walkHost(far, 3.8);               // waddle-sprint, lumber, swoop, march
-    hopOnce(); await sleep(300);
-    await walkHost(x0, 3.4);
+  // some love to run, some never do; some go straight there, some stop halfway to look around
+  const dash = Math.abs(target - alongOf()) > 160 && energy > 35 && Math.random() < H.run;
+  const there = () => { if (Math.random() < 0.6) { rest = pick(H.seat.filter((r) => r !== "sleep").concat("front")); applyMood(); } scheduleBehavior(); };
+  if (!dash && Math.abs(target - alongOf()) > 90 && Math.random() < H.pause) {
+    const s0 = place.s;
+    walkTo(alongOf() + (target - alongOf()) * rand(0.3, 0.7), async () => {
+      rest = pick(["stand", "sit", "front"]); applyMood(); await sleep(rand(700, 2600));
+      if (Math.random() < 0.3) { setFacing(-facing); await sleep(rand(500, 1200)); }
+      if (walking || dragging || falling || jumping || scripted || bubbleOpen || visit || !place || place.s !== s0 || working()) return scheduleBehavior();
+      walkTo(target, there, { speed: rand(0.85, 1.1) });
+    }, { speed: rand(0.85, 1.1) });
+    return;
   }
-  rest = "front"; applyMood(); burst(6);
-  scheduleBehavior();
+  walkTo(target, there, { speed: dash ? rand(2.9, 3.6) : rand(0.85, 1.15) });
 }
 
-async function leapInPlace(h) {
-  if (!place || place.s === "wall" || walking || bubbleOpen || !sprite) return;
-  sprite.set({ mode: "crouch" });
-  await sleep(160);
-  const r0 = petRect();
-  jumping = true; jumpStart = performance.now();
+// ---------- reasons: nothing happens out of nowhere
+// Things that happen (you came back, a song started, it got thrown…) are noted with
+// happened("back"). Things that are simply true for a while (it's late, music's on, you've gone
+// quiet) come from standing(). Every action and pose in life.js says which reasons it answers,
+// so each pet responds to the same moment in its own way, and with no reason it does nothing.
+let pending = null, lastEvent = 0, lastBig = performance.now(), stillSince = Date.now(), cursorAt = null;
+const lastWhy = {};
+const WAIT = { back: 5, opened: 6, mouse: 5, saved: 8, finished: 0.5, thrown: 1, won: 0, lost: 0, left: 1, music: 4, late: 9, morning: 25, fresh: 6, alone: 4, bored: 8, working: 7, watching: 7, gaming: 7 }; // (minutes before the same reason counts again)
+const due = (why) => !lastWhy[why] || Date.now() - lastWhy[why] > (WAIT[why] || 5) * 60e3 * (saver ? 2 : 1);
+function happened(why, ttl = 25e3) {
+  if (!due(why) || (Date.now() - lastEvent < 20e3 && !["won", "lost", "finished"].includes(why))) return;
+  lastEvent = Date.now();
+  const p = (pending = { why, until: Date.now() + ttl });
+  (async () => { // as soon as it's free, while it still makes sense
+    await sleep(rand(500, 1500));
+    while (pending === p && Date.now() < p.until) { if (canAct() && (await respond(why))) break; await sleep(700); }
+    if (pending === p) pending = null;
+  })();
+}
+const canAct = () => !document.hidden && !!place && place.s !== "wall" && !scripted && !arena && !bubbleOpen && !visit && !walking && !dragging && !falling && !jumping && !hovering && !napping && !feeling && !focusEnd && !ducked && !hiddenUntil && !inCall() && activity.state === "awake";
+// what's true right now, the most telling first
+function standing() {
+  const h = new Date().getHours(), sc = sceneOf(), L = [], quiet = Date.now() - stillSince;
+  if (working()) return ["working"]; // (you're busy: a pose at most)
+  if (sc === "listening" || activity.playing && sc !== "watching" || activity.category === "music") L.push("music");
+  if (sc === "watching") L.push("watching");
+  if (sc === "gaming") L.push("gaming");
+  if (h >= 23 || h < 5) L.push("late"); else if (h >= 6 && h < 10) L.push("morning");
+  if (quiet > 100e3 && sc !== "watching" && sc !== "gaming") L.push("alone");
+  if (energy > 80 && performance.now() - lastBig > 4 * 60e3 && sc !== "watching") L.push("fresh");
+  if (performance.now() - lastBig > 9 * 60e3) L.push("bored");
+  return L.filter(due);
+}
+// do something about it: true when it did
+async function respond(why) {
+  if (!canAct()) return false;
+  const quietly = working() || ["watching", "gaming"].includes(sceneOf()), id = species(), pose = window.Life.pose(id, why); // (never in the way of a film, a game or your work)
+  const act = quietly && why !== "finished" ? null : window.Life.next(id, { reason: why, room: !saver && !quietly && place.s === "ground" });
+  let did = false;
+  if (pose && (!act || Math.random() < 0.4)) did = await holdPose(pose);
+  else if (act && place.s === "ground") {
+    did = await showOff({ act, party: why === "finished" });
+    // a gesture runs on into a way of standing, so it reads as a mood and not as a clip that played
+    const after = did && window.Life.gesture(id, act) && (pose || window.Life.pose(id, "alone")); if (after && canAct() && species() === id) await holdPose(after);
+  }
+  if (!did && !act && !pose && canAct() && !["working", "watching", "gaming"].includes(why)) did = await feel(["lost", "left", "late"].includes(why) ? "sad" : ["finished", "won", "back"].includes(why) ? "win" : "small");
+  if (did) { lastWhy[why] = Date.now(); nextAct = performance.now() + rand(50, 130) * 1000 / prof().energy; if (act) lastBig = performance.now(); }
+  return did;
+}
+// get into a pose and stay in it: breathing, blinking, until the moment passes
+async function holdPose(name, ms) {
+  const p = (window.Life.POSES[species()] || {})[name], c = p && window.Acts.get(p[0]); if (!c || !sprite || !place || place.s === "wall") return false;
+  const [, from, to, out, how] = p, F = window.Acts.FPS, me = ++poseN, end = Date.now() + (ms || rand(14, 40) * 1000), d = facing; posing = me; actingN++;
+  const ok = () => me === poseN && !scripted && !arena && !walking && !dragging && !falling && !jumping && !napping && !visit && !bubbleOpen && (!!ms || (!hovering && !feeling && !tempMood)); // (ms: you asked to see it)
+  const show = (t, shut) => { const f = c.frames[Math.max(0, Math.min(c.n - 1, Math.floor(t * F)))]; sprite.set({ mode: "k:" + c.name, phase: c.frames.indexOf(f), eyes: shut ? "closed" : f.e }); petHost.style.translate = f.up ? `0 ${-Math.round((f.up * S) / 64)}px` : ""; };
   try {
-    lift = { t0: performance.now(), dur: 520, h };
-    applyMood();
-    while (lift) {
-      if (grabbed()) { jumping = false; return stopMidAir(winState.x, winState.y); }
-      await setWin(r0.x, r0.y - liftAt(performance.now()), S, S);
-      await sleep(16);
+    for (let t = 0; t < from && ok(); t += 0.05) { show(t); await sleep(50); }
+    let puffAt = Date.now() + 900, t = from, dir = 1, blink = Date.now() + rand(2000, 5000);
+    while (ok() && Date.now() < end) {
+      if (how === "loop") { t += 0.05; if (t >= to) t = from; show(t); await sleep(50); }
+      else { t += dir * 0.05; if (t >= to || t <= from) { dir = -dir; t = clamp(t, from, to); } const shut = Date.now() > blink; if (Date.now() > blink + 140) blink = Date.now() + rand(2200, 6000); show(t, shut); await sleep(150); }
+      if (Date.now() > puffAt) { puffAt = Date.now() + rand(2600, 5000); if (name === "sing") particle("note", 0); if (name === "doze") particle("z", 0); }
     }
-  } finally { jumping = false; lift = null; }
-  await setWin(r0.x, r0.y, S, S);
-  lastRect = r0;
-  applyMood();
-}
-function hopOnce() { wrap.classList.remove("hop"); void wrap.offsetWidth; wrap.classList.add("hop"); setTimeout(() => wrap.classList.remove("hop"), 460); }
-async function quirk() {
-  if (!place || place.s === "wall" || bubbleOpen || hovering) return false;
-  const kind = pick(QUIRKS[window.Voice.voiceOf(species())] || ["look"]);
-  const still = () => !walking && !dragging && !bubbleOpen && !visit && place && place.s !== "wall";
-  switch (kind) {
-    case "zoomies": { // dash off, skid, dash back
-      if (place.s !== "ground") return false;
-      const r = range(), d = rand(140, 260) * (Math.random() < 0.5 ? -1 : 1);
-      const a = clamp(place.x + d, r.min, r.max), back = clamp(place.x - d * 0.4, r.min, r.max);
-      await walkHost(a, 3.6);
-      if (!still()) return true;
-      setTempMood("happy", 1200); hopOnce(); await sleep(350);
-      await walkHost(back, 3.3);
-      return true;
-    }
-    case "pace": { // thinking, walking back and forth
-      const r = range(), x0 = alongOf();
-      for (const dx of [50, -50]) { if (!still()) break; await walkHost(clamp(x0 + dx, r.min, r.max), 0.8); await sleep(500); }
-      return true;
-    }
-    case "hop": hopOnce(); await sleep(520); if (Math.random() < 0.5) { hopOnce(); await sleep(520); } particle("spark", 0); return true;
-    case "spin": setFacing(-facing); await sleep(220); setFacing(-facing); await sleep(220); setFacing(-facing); hopOnce(); return true;
-    case "look": { // glance one way, the other, then at you
-      rest = "stand"; applyMood(); setFacing(-facing); await sleep(900);
-      if (!still()) return true;
-      setFacing(-facing); await sleep(800);
-      rest = "front"; applyMood();
-      return true;
-    }
-    case "peek": rest = "front"; applyMood(); await sleep(700); rest = "sit"; setFacing(-facing); applyMood(); return true;
-    case "snub": rest = "sit"; setFacing(-facing); applyMood(); return true; // turns its back on you. classic.
-    case "pose": rest = "front"; applyMood(); particle("spark", 0, -16); particle("spark", 180, 16); setTempMood("happy", 1500); return true;
-    case "spark": rest = "front"; applyMood(); for (let i = 0; i < 3; i++) particle("spark", i * 220); return true;
-    case "wave": rest = "front"; applyMood(); hopOnce(); particle("heart", 200); return true;
-    case "groom": rest = "sit"; applyMood(); squish(); await sleep(700); squish(); return true;
-    case "stretch": case "bow": // a big stretch / play bow, then back up
-      rest = "bow"; applyMood(); await sleep(rand(900, 1500)); rest = Math.random() < 0.5 ? "stand" : "front"; applyMood(); return true;
-    case "leap": await leapInPlace(S * rand(0.6, 1)); return true; // fox pounce, frog hop
-    case "binky": { // a bunny's happy twist-jump
-      setTempMood("happy", 1600);
-      const l = leapInPlace(S * 0.5);
-      await sleep(200); setFacing(-facing); await l; particle("heart", 0); return true;
-    }
-    case "smoke": setTempMood("happy", 1500); particle("smoke", 0, facing * 14, -18); particle("smoke", 260, facing * 20, -24); return true;
-    case "yawn": rest = "sit"; setTempMood("tired", 2500); particle("z", 300); return true;
-    case "meditate": rest = "sit"; setTempMood("focus", 6000); particle("spark", 400); return true;
-    case "munch": rest = "sit"; applyMood(); for (let i = 0; i < 3; i++) { squish(); await sleep(380); } particle("heart", 0); return true;
-  }
-  return false;
+    for (let q = out; q < c.n / F && ok(); q += 0.05) { show(q); await sleep(50); }
+  } finally { if (posing === me) posing = 0; petHost.style.translate = ""; if (me === poseN && !scripted && !feeling) { if (!walking && !dragging) setFacing(d); sprite.set({ phase: null }); applyMood(); } }
+  return true;
 }
 
 // ---------- watchdog: if anything ever gets stuck, un-stick it
@@ -1228,28 +1365,34 @@ let currentView = null; // "today" | "week" | "ai" | "msg" | "menu"
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 function fmt(secs) {
-  const m = Math.floor(secs / 60);
+  const m = Math.round(secs / 60); // (rounded the same way everywhere)
   if (m < 60) return `${m}m`;
   return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
 }
 
 // how long a bubble stays up on its own when nobody's reading it
-const AUTO_HIDE = { menu: 10000, today: 25000, week: 25000, ai: 30000 };
+const AUTO_HIDE = { menu: 10000, today: 25000, week: 25000, ai: 30000, story: 40000 };
 // little pixel icons for buttons, drawn in the bubble's ink colour
-const btnIcon = (name) => window.PixelPet.icon(name, 2, getComputedStyle(root).getPropertyValue("--ink").trim() || "#241c2e");
+const btnIcon = (name, color) => window.PixelPet.icon(name, /^[mf]-/.test(name) ? 1 : 2, color || getComputedStyle(root).getPropertyValue("--ink").trim() || "#2b2235");
 let bubbleSeq = 0;
 async function showBubble(html, actions = [], autoHideMs = 0, opts = {}) {
+  if (scripted && !visit) { scripted = 0; await sleep(70); } // (talking to you comes before showing off)
   stopWalking();
   bubbleSeq++;
   if (!autoHideMs && actions.length) autoHideMs = AUTO_HIDE[currentView] || 0;
+  hoverFrom = undefined; setHover(null);
   bubbleBody.innerHTML = html;
   bubbleActions.innerHTML = "";
   bubbleActions.classList.toggle("menu", currentView === "menu");
   bubble.classList.toggle("compact", !!opts.compact);
+  bubble.classList.toggle("tabtop", !!opts.tabs);
   for (const a of actions) {
+    if (a.sep) { const d = document.createElement("div"); d.className = "sep"; bubbleActions.appendChild(d); continue; }
     const b = document.createElement("button");
-    if (a.icon) b.appendChild(btnIcon(a.icon));
-    b.appendChild(document.createTextNode(a.label));
+    if (a.icon) b.appendChild(btnIcon(a.icon, a.cls === "primary" ? getComputedStyle(root).getPropertyValue("--card").trim() : null));
+    if (a.label) b.appendChild(document.createTextNode(a.label));
+    if (a.meta) { const k = document.createElement("span"); k.className = "k"; k.textContent = a.meta; b.appendChild(k); }
+    if (a.aria) b.setAttribute("aria-label", a.aria);
     if (a.cls) b.className = a.cls;
     b.addEventListener("mousedown", (e) => e.stopPropagation());
     b.addEventListener("click", (e) => { e.stopPropagation(); a.run(); });
@@ -1262,6 +1405,7 @@ async function showBubble(html, actions = [], autoHideMs = 0, opts = {}) {
   hideAt = 0; hardHideAt = 0;
   const seq = bubbleSeq;
   await layout();
+  if (seq !== bubbleSeq) return; // (closed or replaced meanwhile)
   bubble.style.visibility = "";
   void bubble.offsetWidth;
   bubble.classList.add("pop");
@@ -1283,7 +1427,9 @@ function closeBubbleQuiet() {
   currentView = null;
   hideAt = 0; hardHideAt = 0;
   applyMood();
+  if (gameEnd) { const w = gameEnd; gameEnd = null; if (w !== "draw") happened(w === "pet" ? "won" : "lost", 12e3); } // (it shows how that went once the board is away)
 }
+let gameEnd = null;
 async function hideBubble() {
   if (!bubbleOpen) return;
   // a quick fade out first (unless something else opens a bubble meanwhile)
@@ -1316,7 +1462,7 @@ async function autoHideTick() {
 // (Plain speech bubbles keep their own timer, so a line isn't lost the moment
 // you click in your editor; anything with buttons, or that you opened, closes.)
 let btnWasDown = false;
-const closesOnOutsideClick = () => currentView !== "msg" || bubbleActions.children.length > 0;
+const closesOnOutsideClick = () => currentView !== "game" && (currentView !== "msg" || bubbleActions.children.length > 0);
 async function outsideClickTick() {
   if (DEMO || !bubbleOpen || visit || dragging) { btnWasDown = false; return; }
   let d = null;
@@ -1329,19 +1475,55 @@ async function outsideClickTick() {
   }
   btnWasDown = d;
 }
+// Hover, done by hand. The pet's window never takes focus (so it can't pull you
+// out of a full-screen app), and macOS doesn't send mouse-move events to a window
+// without focus: CSS :hover never fires. So while a bubble is open we follow the
+// real cursor and mark whatever button is under it.
+let hoverEl = null, hoverFrom;
+if (DEMO) document.addEventListener("mousemove", (e) => setHover(e.target.closest && e.target.closest("#bubble button, #bubble a, #bubble .done.open")));
+function setHover(el) {
+  if (el === hoverEl) return;
+  if (hoverEl) hoverEl.classList.remove("is-hover");
+  hoverEl = el;
+  if (el) el.classList.add("is-hover");
+}
+async function hoverTick() {
+  if (DEMO) return;
+  const c = await cursorLogical();
+  if (!c || !bubbleOpen) return setHover(null);
+  const x = c.x - winState.x, y = c.y - winState.y;
+  if (x < 0 || y < 0 || x > winState.w || y > winState.h) return setHover(null);
+  const el = document.elementFromPoint(x, y);
+  if (hoverFrom === undefined) hoverFrom = c; // (something just opened under your mouse: nothing's picked until you move)
+  if (hoverFrom && Math.hypot(c.x - hoverFrom.x, c.y - hoverFrom.y) < 3) return setHover(null);
+  hoverFrom = null;
+  setHover(el ? el.closest("#bubble button, #bubble a, #bubble .done.open") : null);
+}
 // both of those only run while a bubble is actually open
 let bubbleWatch = null;
+let hoverLoop = false;
+function watchHover() {
+  if (hoverLoop || DEMO) return;
+  hoverLoop = true;
+  const step = async () => {
+    if (!bubbleOpen) { hoverLoop = false; setHover(null); return; }
+    try { await hoverTick(); } catch {}
+    setTimeout(step, 16);
+  };
+  step();
+}
 function watchBubble() {
+  watchHover();
   if (bubbleWatch) return;
   let n = 0;
   const tick = async () => {
-    if (!bubbleOpen) { bubbleWatch = null; btnWasDown = false; return; }
+    if (!bubbleOpen) { bubbleWatch = null; btnWasDown = false; setHover(null); return; }
     // never let one failed check stop the loop (that left bubbles up for good)
     try {
       await outsideClickTick();
       if (++n % 6 === 0) await autoHideTick();
     } catch (e) { console.error("bubble watch", e); }
-    bubbleWatch = setTimeout(tick, 80);
+    bubbleWatch = setTimeout(tick, 60);
   };
   bubbleWatch = setTimeout(tick, 80);
 }
@@ -1352,8 +1534,8 @@ function navActions(active) {
   return [
     mk("today", "Today", () => showRecap(1)),
     mk("week", "Week", () => showRecap(7)),
-    mk("ai", "AI recap", () => showAi(active === "week" ? 7 : 1)),
-    { label: "✕", cls: "x", run: hideBubble },
+    mk("ai", "AI", () => showAi(active === "week" ? 7 : 1)),
+    { icon: "m-x", aria: "Close", cls: "x", run: hideBubble },
   ];
 }
 
@@ -1363,21 +1545,19 @@ async function showRecap(days) {
   try { r = await invoke("get_recap", { days }); }
   catch (e) { return say("Couldn't read my notes: " + e); }
   await refreshProgress();
-  const period = days === 1 ? "Today" : "This week";
-  const lv = progress ? `<span class="lv">Lv ${progress.level}</span>` : "";
-  let html = `<div class="title"><span>${period}</span>${lv}</div>`;
+  currentView = days === 1 ? "today" : "week"; // (it may have said something meanwhile)
+  const flame = progress && progress.streak > 1
+    ? `<span class="streak" title="${progress.streak}-day streak">${iconHtml("m-flame", "#f0643f")}${progress.streak}</span>` : "";
   if (r.total_seconds < 60) {
-    html += `<div class="note">Nothing yet… I'm watching (politely) 👀</div>`;
-    return showBubble(html, navActions(currentView));
+    const html = `<div class="bigrow"><span class="big">0m</span>${flame}</div><div class="sum">Nothing yet. I'm watching (politely).</div>`;
+    return showBubble(html, navActions(currentView), 0, { tabs: true });
   }
-  // one friendly line that sums it up
+  // the big number, one line that sums it up, one bar of what you did
   const cats = r.by_category || [];
   const top = cats.find((c) => !["other", "browsing", "chatting", "listening"].includes(c.name)) || cats[0];
   const verb = (top && { editing: "editing", music: "making music", design: "designing", coding: "building", gaming: "gaming", watching: "watching", reading: "reading", browsing: "browsing", chatting: "chatting", listening: "listening" }[top.name]) || "busy";
-  const finished = finishedSummary(r.events);
-  let line = `<b>${fmt(r.total_seconds)}</b> active · mostly ${verb}`;
-  if (finished) line += ` · ${finished} 🎉`;
-  html += `<div class="sum">${line}</div>`;
+  let html = `<div class="bigrow"><span class="big">${fmt(r.total_seconds)}</span>${flame}</div>`;
+  html += `<div class="sum">Mostly ${verb}${days > 1 ? ` · active ${r.active_days} of ${days} days` : ""}</div>`;
   html += `<div class="catbar">` + cats.map((c) =>
     `<span title="${esc((CAT[c.name] || CAT.other).label)} ${fmt(c.seconds)}" style="width:${(c.seconds / r.total_seconds) * 100}%;background:var(--${CAT[c.name] ? c.name : "other"})"></span>`
   ).join("") + `</div>`;
@@ -1386,16 +1566,88 @@ async function showRecap(days) {
   for (const p of r.by_project) inProjects[p.app] = (inProjects[p.app] || 0) + p.seconds;
   const loose = r.by_app.map((a) => ({ name: a.name, app: "", category: a.category, seconds: a.seconds - (inProjects[a.name] || 0) }));
   const list = [...r.by_project, ...loose].filter((it) => it.seconds >= 60).sort((a, b) => b.seconds - a.seconds);
-  for (const it of list.slice(0, 5)) {
+  for (const it of list.slice(0, 4)) {
     const c = CAT[it.category] ? it.category : "other";
-    const app = it.app && it.app !== it.name ? `<span class="app">${esc(it.app)}</span>` : "";
-    html += `<div class="row"><span class="dot" style="background:var(--${c})"></span><span class="name">${esc(it.name)}${app}</span><span class="t">${fmt(it.seconds)}</span></div>`;
+    const app = it.app && it.app !== it.name ? esc(it.app) : "";
+    html += `<div class="row"><span class="dot" style="background:var(--${c})"></span><span class="name">${esc(it.name)}</span><span class="app">${app}</span><span class="t">${fmt(it.seconds)}</span></div>`;
   }
-  const extra = [];
-  if (days > 1) extra.push(`Active ${r.active_days} of ${days} days`);
-  if (progress && progress.streak > 1) extra.push(`🔥 ${progress.streak}-day streak`);
-  if (extra.length) html += `<div class="note">${extra.join(" · ")}</div>`;
-  showBubble(html, navActions(currentView));
+  if (days > 1) html += `<button class="storybtn">${iconHtml("m-star", "#f2a93b")}<span>See it as a picture</span></button>`;
+  // the last thing you finished
+  const doneEv = [...(r.events || [])].reverse().find((e) => /finished/i.test(e.kind));
+  if (doneEv) {
+    const file = String(doneEv.detail || "").replace(/\s*\([^)]*\)\s*$/, "");
+    const more = finishedSummary(r.events);
+    // click it: Finder opens with the file selected (older entries only kept the name: it's found by name)
+    const fname = String(doneEv.detail || "").replace(/\s*\([^)]*\)\s*$/, "");
+    const at = doneEv.path ? ` data-path="${esc(doneEv.path)}"` : ` data-name="${esc(fname)}"`;
+    html += `<div class="done open"${at} role="button" title="Show the file"><span class="ok">${iconHtml("m-check", "#fff8ec")}</span><span>Finished <b>${esc(niceTitle(file))}</b></span><span class="when" title="${esc(more)}">${esc(clockOf(doneEv.time))}</span></div>`;
+  }
+  showBubble(html, navActions(currentView), 0, { tabs: true });
+}
+// ---- the week card (story.js): one picture of the last 7 days
+async function showStory() {
+  let w = null;
+  try { w = await invoke("get_week"); } catch (e) { return say("Couldn't read my notes: " + e); }
+  const pet = window.PixelPet.render(species(), { mode: "front", phase: 1, tail: 0, eyes: "happy", hat: "", wear: window.Cosmetics.wear(settings, "", species()) });
+  const card = window.Story.draw(w, pet), F = window.Story.facts(w);
+  currentView = "story";
+  const png = async () => Array.from(new Uint8Array(await (await new Promise((r) => card.toBlob(r, "image/png"))).arrayBuffer()));
+  const copy = async () => {
+    const b = bubbleActions.querySelector(".primary");
+    try { await invoke("copy_card", { png: await png() }); if (b) b.textContent = "Copied"; setTimeout(() => { if (b) b.textContent = "Copy"; }, 2200); }
+    catch (e) { currentView = "msg"; say("I couldn't copy it. Try Save instead.", 5000); }
+  };
+  const save = async () => {
+    try {
+      await invoke("save_card", { name: `My week ${w.to}`, png: await png() });
+      hideBubble();
+    } catch (e) { currentView = "msg"; say("I couldn't save it: " + e, 5000); }
+  };
+  await showBubble(`<img class="story" style="aspect-ratio:${card.width}/${card.height}" alt="${esc(`Your week, ${window.Story.dates(w)}: ${F.total} ${F.did}. ${F.list.map((p) => p.name).join(", ")}`)}" src="${card.toDataURL()}">`,
+    [{ label: "Copy", cls: "primary", run: copy }, { label: "Save", run: save }, closeX]);
+}
+bubbleBody.addEventListener("click", (e) => { if (e.target.closest(".storybtn")) { e.stopPropagation(); showStory(); } });
+// Once a week it brings the card by itself: from Sunday evening, or early the week after if you
+// were away or busy. Never while you work, and never twice.
+async function bringStory(sunday = window.Story.due(new Date())) {
+  if (!sunday || (settings.notices || "idle") === "off" || activity.state !== "awake" || inCall() || fullscreenHere) return;
+  if (((settings.notices || "idle") === "idle" && working()) || !canAct() || swapping || notices.length || noticeBusy) return;
+  let w; try { w = await invoke("get_week"); } catch { return; }
+  let seen = ""; try { seen = localStorage.getItem("dp-story") || ""; } catch {}
+  if (seen >= sunday || !window.Story.enough(w) || !canAct()) return;
+  try { localStorage.setItem("dp-story", sunday); } catch {}
+  await showStory();
+}
+if (!DEMO) setInterval(() => bringStory().catch(() => {}), 90e3);
+// "21:14" the way your Mac writes it; "12-22 21:14" (this week) becomes the day
+function clockOf(t) {
+  const m = String(t || "").match(/^(?:(\d\d)-(\d\d) )?(\d\d):(\d\d)$/);
+  if (!m) return String(t || "");
+  const d = new Date(); d.setHours(+m[3], +m[4], 0, 0);
+  if (m[1]) {
+    d.setMonth(+m[1] - 1, +m[2]); if (d > new Date(Date.now() + 864e5)) d.setFullYear(d.getFullYear() - 1);
+    if (d.toDateString() !== new Date().toDateString()) return d.toLocaleDateString([], { weekday: "short" });
+  }
+  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+// show a finished file in Finder; if it was moved, its old folder opens and the pet says so
+function showFile(path) {
+  if (!path || DEMO) return;
+  invoke("reveal_file", { path }).catch((e) => say(String(e).includes("moved") ? "That file moved, so I opened the folder it was in." : "I can't find that file anymore. Moved or deleted?", 4500));
+}
+bubbleBody.addEventListener("click", (e) => {
+  const d = e.target.closest(".done.open");
+  if (!d) return;
+  e.stopPropagation();
+  hideBubble();
+  if (d.dataset.path) showFile(d.dataset.path);
+  else if (!DEMO) invoke("reveal_named", { name: d.dataset.name || "" }).catch(() => say("I can't find that file anymore. Moved or deleted?", 4500));
+});
+// a 12px pixel icon as an <img>, for bubble markup
+function iconHtml(name, color) {
+  const c = window.PixelPet.icon(name, 1, color || getComputedStyle(root).getPropertyValue("--ink").trim());
+  const w = parseInt(c.style.width) || 12, h = parseInt(c.style.height) || 12;
+  return `<img class="pixel-icon" alt="" src="${c.toDataURL()}" style="width:${w}px;height:${h}px">`;
 }
 
 async function showAi(days) {
@@ -1405,13 +1657,15 @@ async function showAi(days) {
   try {
     const text = await invoke("ai_recap", { days });
     xpEvent("ai");
+    if (dragging || visit || (bubbleOpen && currentView !== "ai")) return; // (you moved on to something else)
+    currentView = "ai";
     setTempMood("happy", 4000);
-    showBubble(`<div class="msg">${esc(text)}</div>`, navActions("ai"));
+    showBubble(`<div class="msg">${esc(text)}</div>`, navActions("ai"), 0, { tabs: true });
   } catch (e) {
     setTempMood("surprised", 2500);
     showBubble(`<div class="msg">${esc(e)}</div>`, [
       { label: "Open settings", run: () => { hideBubble(); invoke("open_settings"); } },
-      { label: "✕", cls: "x", run: hideBubble },
+      { icon: "m-x", aria: "Close", cls: "x", run: hideBubble },
     ]);
   }
 }
@@ -1419,7 +1673,7 @@ async function showAi(days) {
 // speech: the words type out one by one while the pet bobs along
 let typeTimer = null;
 function say(text, ms, extra = [], opts = {}) {
-  if (ducked) return; // hiding from a screen recording: not a peep
+  if (ducked || hiddenUntil) return; // out of sight: not a peep
   if (currentView && currentView !== "msg" && bubbleOpen) return; // don't interrupt a recap you're reading
   if (dragging || falling || jumping) return;
   currentView = "msg";
@@ -1457,6 +1711,7 @@ wrap.addEventListener("mousedown", (e) => {
   down = { x: e.screenX, y: e.screenY, gx: e.clientX - petOff.x, gy: e.clientY - petOff.y };
   dragStarted = false;
   // grabbed in mid-air: freeze right here (the flight loop sees this next frame)
+  if (scripted && !visit) { scripted = 0; }
   if (falling || jumping || lift) { caught = true; setTempMood("surprised", 900); applyMood(); }
 });
 window.addEventListener("mousemove", async (e) => {
@@ -1470,6 +1725,8 @@ window.addEventListener("mousemove", async (e) => {
     const grab = { x: down.gx, y: down.gy };
     down = null;
     stopWalking();
+    scripted = 0;
+    leaveArena();
     if (bubbleOpen) { closeBubbleQuiet(); await layout(); }
     setTempMood("surprised", 900);
     if (win) {
@@ -1479,7 +1736,7 @@ window.addEventListener("mousemove", async (e) => {
       dragSamples = [];
       stopRide();
       setWallPose(null);
-      dragging = true;
+      dragging = true; window.Cover.drop();
       // carry it ourselves when we can see the mouse button (Mac, Windows). macOS's
       // own window drag tries to tile/snap the pet at the screen edges and doesn't
       // report how fast you were moving; elsewhere fall back to the OS drag.
@@ -1513,40 +1770,65 @@ window.addEventListener("mouseup", () => {
   down = null;
 });
 
+let lastPetClick = 0;
 function onPetClick() {
-  squish();
+  const now = performance.now(), again = now - lastPetClick < 450; lastPetClick = now;
+  if (again) return; // (the second half of a double-click: once is enough)
+  if (bubbleOpen || visit || napping) squish();
   if (visit) { visitPoked(true); return; }
   if (napping) { wake(false); return; }
+  if (bubbleOpen && currentView === "game") return; // (mid-game: a poke is just a poke)
   if (bubbleOpen && currentView !== "msg") return hideBubble();
   showRecap(1);
 }
-
-wrap.addEventListener("dblclick", () => {
-  setTempMood("celebrate", 1800);
-  hearts();
-});
 
 wrap.addEventListener("contextmenu", async (e) => {
   e.preventDefault();
   if (visit) visit.aborted = "busy";
   currentView = "menu";
   await refreshProgress();
-  const b = bondOf(species());
-  const lv = b ? `<span class="lv">♥ ${b.level}</span>` : "";
-  const days = daysTogether();
-  const together = days > 1 ? `Together ${days} days` : "Just met";
-  const bar = b ? `<div class="meta">${esc(b.title)} · ${together}</div><div class="xpbar bond" title="${b.into}/${b.need} to bond ${b.level + 1}"><span style="width:${Math.round((b.into / b.need) * 100)}%"></span></div>` : "";
-  const you = progress ? `<div class="meta">You · level ${progress.level}${progress.streak > 1 ? ` · ${progress.streak}-day streak` : ""}</div><div class="xpbar" title="${progress.into}/${progress.need} XP"><span style="width:${Math.round((progress.into / progress.need) * 100)}%"></span></div>` : "";
-  showBubble(`<div class="title"><span>${esc(settings.pet_name)}</span>${lv}</div>${bar}${you}`, [
-    { icon: "chart", label: "Today's recap", run: () => showRecap(1) },
-    focusEnd ? { icon: "stop", label: "Stop focus", run: () => { hideBubble(); endFocus(false); } } : { icon: "clock", label: `Focus for ${focusLen()} min`, run: () => { hideBubble(); startFocus(focusLen()); } },
-    { icon: "star", label: "Do a trick", run: async () => { await hideBubble(); doTrick(); } },
-    { icon: "paw", label: "Play chase", run: async () => { await hideBubble(); const c = await cursorLogical(); if (!c || !place || (place.s !== "ground" && place.s !== "ledge")) return say("Put me down somewhere first!"); startPlay(c); } },
-    { icon: "friend", label: "Invite a friend", run: async () => { await hideBubble(); visitAborted = false; if (!(await startVisit(true))) say(window.Voice.flavor(species(), "Nobody's free right now. Try again in a bit!")); } },
-    { icon: "gear", label: "Settings", run: () => { hideBubble(); invoke("open_settings"); } },
-    { icon: "x", label: "Close", cls: "x", run: hideBubble },
+  currentView = "menu"; // (it may have said something meanwhile)
+  const mood = { sleepy: "sleepy", focus: "focused", tired: "tired", music: "vibing", happy: "happy", celebrate: "hyped", love: "in love", surprised: "startled", dizzy: "dizzy" }[currentMood()] || "chill";
+  const xp = progress ? `<div class="xpbar" title="${progress.into}/${progress.need} XP to level ${progress.level + 1}"><span style="width:${Math.round((progress.into / progress.need) * 100)}%"></span></div>` : "";
+  const face = window.PixelPet.render(species(), { mode: "front", phase: 1, tail: 0, eyes: "happy" }).toDataURL();
+  const sub = [progress ? `Level ${progress.level}` : "", mood].filter(Boolean).join(" · ");
+  showBubble(`<div class="mhead"><span class="face"><img alt="" src="${face}"></span><span class="who2"><span class="nm">${esc(settings.pet_name)}</span><span class="sb">${esc(sub)}</span></span></div>${xp}`, [
+    { icon: "m-chart", label: "Today", run: () => showRecap(1) },
+    focusEnd ? { icon: "m-stop", label: "Stop focus", run: () => { hideBubble(); endFocus(false); } } : { icon: "m-clock", label: "Focus", meta: `${focusLen()} min`, run: () => { hideBubble(); startFocus(focusLen()); } },
+    { icon: "m-game", label: "Play a game", run: () => window.Games.home(gameCtx()) },
+    { icon: "m-house", label: "Invite a friend", run: async () => { await hideBubble(); if (inviting || visit) return; visitAborted = false; if (!(await startVisit(true))) say(window.Voice.flavor(species(), focusEnd ? "We're in a focus session. Friends can come over after!" : fullscreenHere ? "Friends can't come over while something's full screen." : "Nobody's free right now. Try again in a bit!")); } },
+    { sep: true },
+    { icon: "m-eye", label: "Hide for an hour", run: async () => { await hideBubble(); hideForAWhile(60); } },
+    { icon: "m-gear", label: "Settings", run: () => { hideBubble(); invoke("open_settings"); } },
   ]);
 });
+// out of sight for a while (menu-bar icon → Hide / show pet brings it back sooner)
+let hiddenUntil = 0, hideTimer = null; // (Infinity: until you ask for it back)
+async function hideForAWhile(mins) {
+  if (DEMO || !win) return;
+  hiddenUntil = Date.now() + mins * 60e3;
+  clearTimeout(hideTimer);
+  if (Number.isFinite(mins)) hideTimer = setTimeout(showAgain, mins * 60e3);
+  stopWalking();
+  if (bubbleOpen) closeBubbleQuiet();
+  sendFriendHome();
+  try { await win.hide(); } catch {}
+}
+async function showAgain() {
+  clearTimeout(hideTimer);
+  hiddenUntil = 0;
+  if (ducked || !win) return; // (still hiding from a recording: it comes back after that)
+  if (place && !dragging && !falling && !jumping && !arena) await layout(); // (the window may still have a closed bubble's size)
+  try { await win.show(); } catch {}
+  wrap.classList.remove("popin"); void wrap.offsetWidth; wrap.classList.add("popin");
+  setTimeout(() => wrap.classList.remove("popin"), 500);
+  scheduleBehavior(4000);
+}
+// a friend's visit ends right now, without goodbyes
+function sendFriendHome() {
+  if (!visit || visit.aborted === "hidden") return;
+  visit.aborted = "hidden"; vWaiters.forEach((r) => r(null)); vWaiters.clear(); invoke("visitor_close").catch(() => {});
+}
 
 // petting: stroke it by moving your mouse back and forth over it (no clicking:
 // clicking and dragging picks it up). It reacts to every stroke, leaning into
@@ -1554,7 +1836,6 @@ wrap.addEventListener("contextmenu", async (e) => {
 let strokes = 0, lastX = null, lastDir = 0, strokeTimer = null, hintTimer = null;
 wrap.addEventListener("mouseenter", () => {
   hovering = true;
-  if (playing) return caughtCursor();
   if (walking) { stopWalking(); setTempMood("surprised", 900); }
   applyMood();
   // the very first time you hover: tell you how petting works
@@ -1566,28 +1847,39 @@ wrap.addEventListener("mouseenter", () => {
     say("Psst: move your mouse back and forth over me for pets ♡ Drag me to pick me up, and fling me if you dare.", 8000);
   }, 1400);
 });
-wrap.addEventListener("mouseleave", () => { hovering = false; strokes = 0; lastX = null; clearTimeout(hintTimer); petHost.style.rotate = ""; setTimeout(applyMood, 600); });
+wrap.addEventListener("mouseleave", () => { hovering = false; strokes = 0; lastX = null; clearTimeout(hintTimer); handOff(); setTimeout(applyMood, 1300); }); // (keeps looking after you for a moment)
+// it leans into your hand and presses up against it, as far as you reach and as fast as you stroke
+let press = 0;
+function handOn(x, speed) {
+  if (feeling || scripted || napping) return;
+  const r = wrap.getBoundingClientRect(), k = clamp(((x - r.left) / r.width) * 2 - 1, -1, 1); press += (Math.min(1, speed / 12) - press) * 0.35;
+  wrap.classList.add("petted"); petHost.style.rotate = (k * 6).toFixed(1) + "deg"; petHost.style.scale = `${(1 + press * 0.035).toFixed(3)} ${(1 - press * 0.07).toFixed(3)}`;
+}
+function handOff() {
+  press = 0; if (!wrap.classList.contains("petted")) return;
+  if (!feeling) { petHost.style.rotate = ""; petHost.style.scale = ""; }
+  setTimeout(() => { if (!press) wrap.classList.remove("petted"); }, 220);
+}
+wrap.addEventListener("mousedown", handOff);
 wrap.addEventListener("mousemove", (e) => {
   if (down || dragging || e.buttons) { lastX = null; return; } // holding it, not petting it
   if (lastX != null) {
     const dx = e.clientX - lastX;
     if (Math.abs(dx) > 2) {
       const dir = Math.sign(dx);
+      handOn(e.clientX, Math.abs(dx));
       if (dir !== lastDir) {
         strokes++; lastDir = dir;
-        // lean into it
-        petHost.style.rotate = `${dir * 3}deg`;
         if (strokes >= 2 && tempMood !== "love") setTempMood("happy", 800);
-        if (strokes % 2 === 0) particle("heart", 0, rand(-8, 8), -rand(18, 26));
       }
     }
   }
   lastX = e.clientX;
   clearTimeout(strokeTimer);
-  strokeTimer = setTimeout(() => { strokes = 0; petHost.style.rotate = ""; }, 700);
+  strokeTimer = setTimeout(() => { strokes = 0; handOff(); }, 700);
   if (strokes >= 5) {
     strokes = 0;
-    petHost.style.rotate = "";
+    handOff(); wrap.classList.remove("petted");
     onPetted();
   }
 });
@@ -1599,7 +1891,8 @@ function onPetted() {
   const tier = bondTier(), now = Date.now();
   petTimes = petTimes.filter((t) => now - t < 25e3).concat(now);
   setTempMood("love", 2200 + tier * 600);
-  for (let i = 0; i < 3 + tier; i++) particle("heart", i * 120);
+  feel("love");
+  if (Math.random() < 0.15 + tier * 0.08) particle("heart", 700); // (one, now and then: it means more that way)
   xpEvent("pet");
   memNow().pets = (memNow().pets || 0) + 1; saveMem();
   if (bubbleOpen || now - lastSpoke < 15e3) return;
@@ -1625,7 +1918,7 @@ if (!DEMO) {
   win.onMoved((e) => {
     if (carrying || (!dragging && performance.now() < programmaticUntil)) return; // that was the pet moving itself
     if (!dragging) { stopRide(); setWallPose(null); dragSamples = []; }
-    dragging = true;
+    dragging = true; window.Cover.drop();
     if (visit) visit.aborted = "drag";
     stopWalking();
     const p = e && e.payload;
@@ -1732,6 +2025,7 @@ async function onDropped(released) {
 }
 
 async function throwFrom(px, py, vx, vy) {
+  xpEvent("throw");
   try { await flyInner(px, py, vx, vy); } finally { falling = false; landPose = null; setGaitRot(0); }
 }
 async function flyInner(px, py, vx, vy) {
@@ -1743,18 +2037,17 @@ async function flyInner(px, py, vx, vy) {
   stopRide();
   setWallPose(null);
   place = { s: "free", x: px, y: py };
-  petOff = { x: 0, y: 0 };
-  Object.assign(wrap.style, { left: "0px", top: "0px" });
+  leaveArena();
   flight = window.PixelPet.flight(species());
   setTempMood("surprised", 2500);
   if (vx) setFacing(Math.sign(vx));
   applyMood(); // the flying pose
   await refreshWins();
-  let x = px, y = py, last = performance.now(), bonks = 0, bounces = 0, hardest = 0, impact = 0;
+  let x = px, y = py, last = performance.now(), bonks = 0, bounces = 0, hardest = 0, impact = 0, flyRot = 0;
   const t0 = last;
   while (performance.now() - t0 < 6000) {
     await sleep(16);
-    if (grabbed()) return stopMidAir(winState.x, winState.y);
+    if (grabbed()) return stopMidAir(winState.x + petOff.x, winState.y + petOff.y);
     const now = performance.now();
     const dt = Math.min(0.04, (now - last) / 1000);
     last = now;
@@ -1787,8 +2080,13 @@ async function flyInner(px, py, vx, vy) {
     if (y < area.y0) { y = area.y0; vy = Math.abs(vy) * 0.35; } // the top of the screen
     // leapers point along the arc (nose up going up, down coming down); round
     // and floaty ones flail and wobble instead; slimes just hold their shape
-    if (flight.tilt) setGaitRot(Math.round(clamp(Math.atan2(vy, Math.abs(vx) + 260) * 57.3, -flight.tilt, flight.tilt)));
-    else if (flight.wobble) setGaitRot(Math.round(Math.sin((now - t0) / 70) * flight.wobble));
+    // no rocking back and forth: the body eases toward a lean and settles, like a real throw
+    {
+      const target = flight.tilt ? clamp(Math.atan2(vy, Math.abs(vx) + 260) * 57.3, -flight.tilt, flight.tilt)
+        : flight.wobble ? clamp((vx / 900) * flight.wobble * Math.sign(facing || 1), -flight.wobble, flight.wobble) : 0;
+      flyRot += (target - flyRot) * Math.min(1, dt * 7);
+      setGaitRot(Math.round(flyRot));
+    }
     // falling past a surface (the floor, the Dock or a window top)? land on it
     if (vy > 0) {
       const cx = clamp(x + S / 2, area.x0 + S / 2, area.x1 - S / 2);
@@ -1842,16 +2140,17 @@ async function flyInner(px, py, vx, vy) {
   }
   landPose = null;
   setGaitRot(0);
-  if (grabbed()) return stopMidAir(winState.x, winState.y);
+  if (grabbed()) return stopMidAir(winState.x + petOff.x, winState.y + petOff.y);
   falling = false;
   // only a real smack into the wall makes it see stars (and not even every time)
   const dizzy = hardest > 1100 && Math.random() < 0.6;
   setTempMood(dizzy ? "dizzy" : bonks ? "surprised" : "happy", dizzy ? 1800 : 1200);
-  if (dizzy) seeStars();
+  if (dizzy) { seeStars(); xpEvent("dizzy"); }
   await layout();
   savePlace();
   if (place.s === "ledge") startRide();
   react(bonks ? "bonk" : "thrown", 2);
+  happened("thrown", 9e3);
   scheduleBehavior();
 }
 async function landAt(px, py) {
@@ -1911,76 +2210,104 @@ let noticeBusy = false, noticeRetry = null;
 listen("progress", (e) => { notices.push(e.payload); refreshProgress(); pumpNotices(); });
 const retryNotices = (ms) => { clearTimeout(noticeRetry); noticeRetry = setTimeout(pumpNotices, ms); };
 function noticeLine(n) {
-  if (n.kind === "level") return `⬆ Level up: ${n.title}`;
-  if (n.kind === "achievement") return `${n.icon} ${n.title}`;
-  if (n.kind === "bond") return `♡ Bond: ${(n.pet === species() ? settings.pet_name : (window.PETS[n.pet] || {}).name || n.pet)} · ${n.title}`;
+  if (n.kind === "level") return n.title.replace("!", "").toLowerCase();
+  if (n.kind === "achievement") return `the “${n.title}” badge`;
+  if (n.kind === "bond") return `${n.title.toLowerCase()} with ${petName(n.pet)}`;
   if (n.kind === "unlock") return `New friend: ${(window.PETS[n.pet] || {}).name || n.pet}`;
   return n.title || "";
+}
+// what a reward looks like, and the one button that puts it to use
+function rewardPic(r, px = 44) {
+  if (r.type === "pet") return `<img class="rw-pic" src="${window.PixelPet.render(r.id, { mode: "front", phase: 1, tail: 0, eyes: "happy" }).toDataURL()}" alt="">`;
+  if (r.type === "wear") { const c = window.PixelPet.wearIcon(r.slot, r.id, px, px, species()); return c && c.toDataURL ? `<img class="rw-pic item" src="${c.toDataURL()}" alt="">` : ""; }
+  return `<img class="rw-pic" src="${window.Cosmetics.partyIcon(r.id)}" alt="">`;
+}
+function useReward(r) {
+  hideBubble();
+  if (r.type === "pet") return switchPet(r.id);
+  const next = { ...settings };
+  if (r.type === "party") next.celebration = r.id;
+  else next.outfits = { ...(settings.outfits || {}), [settings.own_outfits === false ? "*" : species()]: { ...window.Cosmetics.outfitOf(settings, species()), [r.slot]: r.id } };
+  invoke("save_settings", { settings: next }).catch(() => { settings = next; applySettings(); });
+  if (r.type === "party") setTimeout(() => { settings.celebration = r.id; showOff({ act: "party", party: true }); }, 900); else setTimeout(() => feel("win"), 700);
+}
+const useLabel = (r) => (r.type === "pet" ? `Meet ${r.name}` : r.type === "party" ? "Try it" : "Put it on");
+const closeX = { icon: "m-x", aria: "Close", cls: "x", run: () => hideBubble() };
+const seeAll = { label: "See all", run: () => { hideBubble(); invoke("open_settings", { tab: "progress" }); } };
+// everything a notice brings with it
+function rewardsOf(n) {
+  if (n.kind === "unlock") return [{ type: "pet", id: n.pet, name: (window.PETS[n.pet] || {}).name || n.pet }];
+  if (n.kind === "achievement") { const a = ((progress && progress.achievements) || []).find((x) => x.name === n.title); return a ? window.Cosmetics.gives(a.id).filter((r) => r.type !== "pet" || petUnlocked(r.id)) : []; }
+  if (n.kind === "level") { const l = Number((n.title.match(/\d+/) || [])[0]); return window.Cosmetics.WARDROBE.filter((w) => w.need && w.need.level === l).map((w) => ({ type: "wear", slot: w.slot, id: w.id, name: w.name })); }
+  return [];
 }
 function pumpNotices() {
   if (noticeBusy || !notices.length) return;
   const mode = settings.notices || "idle";
   if (mode === "off") {
-    // no bubble: just a little sparkle (it's all in Settings → Progress)
+    // no bubble: just a little sparkle (it's all in Settings → Rewards)
     notices.length = 0;
-    if (!dragging && !visit) { setTempMood("celebrate", 1600); burst(4); }
+    if (!dragging && !visit) { feel("win"); }
     return;
   }
   if (mode === "idle" && activity.state === "awake" && working()) return retryNotices(30e3);
-  if (ducked || dragging || falling || jumping || visit || playing || (bubbleOpen && currentView !== "msg")) return retryNotices(2000);
+  if (ducked || hiddenUntil || dragging || falling || jumping || visit || scripted || (bubbleOpen && currentView !== "msg")) return retryNotices(2000);
   noticeBusy = true;
-  setTempMood("celebrate", 2600);
-  burst();
-  currentView = "msg";
-  if (notices.length > 1) {
-    const all = notices.splice(0);
-    const rows = all.slice(0, 4).map((n) => `<div class="row"><span class="name">${esc(noticeLine(n))}</span></div>`).join("");
-    const more = all.length > 4 ? `<div class="meta">+${all.length - 4} more</div>` : "";
-    showBubble(`<div class="kicker">While you were busy</div><div class="title"><span>${all.length} new things</span></div>${rows}${more}`,
-      [{ label: "See all", run: () => { hideBubble(); invoke("open_settings"); } }, { label: "✕", cls: "x", run: hideBubble }], 7000);
-  } else {
-    const n = notices.shift();
-    if (n.kind === "level") {
-      showBubble(`<div class="kicker">You leveled up</div><div class="title"><span>⬆ ${esc(n.title)}</span></div>
-        <div class="note">New friends unlock as you level up.</div>`, [{ label: "✕", cls: "x", run: hideBubble }], 5000);
-    } else if (n.kind === "achievement") {
-      showBubble(`<div class="kicker">Achievement unlocked</div><div class="title"><span>${esc(n.icon)} ${esc(n.title)}</span></div>
-        <div class="note">${esc(n.desc)}</div>`, [{ label: "See all", run: () => { hideBubble(); invoke("open_settings"); } }, { label: "✕", cls: "x", run: hideBubble }], 5500);
-    } else if (n.kind === "bond") {
-      const def = window.PETS[n.pet] || { name: n.pet };
-      const nm = n.pet === species() ? settings.pet_name : def.name;
-      hearts();
-      showBubble(`<div class="kicker">Bond level up ♡</div><div class="unlock">${spriteImg(n.pet, "love")}<div><div class="title"><span>${esc(nm)} · ${esc(n.title)}</span></div>
-        <div class="note">${esc(n.desc)}. ${esc(window.Voice.line(n.pet, "bond") || "")}</div></div></div>`, [{ label: "✕", cls: "x", run: hideBubble }], 6000);
-    } else if (n.kind === "unlock") {
-      const def = window.PETS[n.pet] || { name: n.pet, blurb: "" };
-      showBubble(`<div class="kicker">New friend unlocked!</div>
-        <div class="unlock">${spriteImg(n.pet)}<div><div class="title"><span>${esc(def.name)}</span></div><div class="note">${esc(def.blurb)}</div></div></div>`,
-        [{ label: "Switch to them", run: () => { hideBubble(); switchPet(n.pet); } }, { label: "Later", run: hideBubble }], 9000);
-    }
-  }
-  // a minute of peace before the next one
-  setTimeout(() => { noticeBusy = false; pumpNotices(); }, 60e3);
+  (async () => { // first the jump for joy, then what it's about
+    if (notices.some((n) => n.kind !== "bond") && canAct() && place.s === "ground") { try { await showOff({ act: "party", party: true }); } catch {} }
+    if (dragging || falling || visit || scripted) { noticeBusy = false; return retryNotices(2000); }
+    showNotices();
+    setTimeout(() => { noticeBusy = false; pumpNotices(); }, 60e3); // a minute of peace before the next one
+  })();
 }
-function defaultNames() { return Object.values(window.PETS).map((p) => p.name).concat(["Bit", "Sprout"]); }
+function showNotices() {
+  if (!notices.length) return;
+  setTempMood("happy", 2600);
+  currentView = "msg";
+  const all = notices.splice(0), badge = all.find((n) => n.kind === "achievement"), main = all.find((n) => n.kind === "unlock") && !badge ? all.find((n) => n.kind === "unlock") : badge || all.find((n) => n.kind === "level") || all[0];
+  const seen = new Set(), got = all.flatMap(rewardsOf).filter((r) => { const k = r.type + r.id; return !seen.has(k) && seen.add(k); });
+  if (main.kind === "bond" && all.length === 1) {
+    const n = main, def = window.PETS[n.pet] || { name: n.pet }, nm = petName(n.pet);
+    feel("love");
+    return showBubble(`<div class="unlock rw-head">${spriteImg(n.pet, "love")}<div style="min-width:0"><div class="kicker">You and ${esc(nm)}</div><div class="title"><span>${esc(n.title)}</span></div>
+      <div class="note">${esc(n.desc)}. ${esc(window.Voice.line(n.pet, "bond") || "")}</div></div></div>`, [closeX], 6000);
+  }
+  const a = main.kind === "achievement" ? ((progress && progress.achievements) || []).find((x) => x.name === main.title) || {} : null, def = window.PETS[main.pet] || {};
+  const lv = main.kind === "level" ? Number((main.title.match(/\d+/) || [])[0]) : 0, C = window.Cosmetics, rank = C.RANKS.find((r) => r.level === lv), gifts0 = all.some((n) => n.kind === "level") ? C.waiting(settings, (progress && progress.level) || lv) : 0;
+  const head = a ? `<div class="unlock rw-head"><div class="bf t-${a.tier || "common"}"><img alt="" src="${window.PixelPet.badge(a.art || "star")}"></div><div style="min-width:0"><div class="kicker tier-${a.tier || "common"}">New badge</div><div class="title"><span class="name">${esc(main.title)}</span></div><div class="note">${esc(main.desc)}</div></div></div>`
+    : main.kind === "unlock" ? `<div class="unlock rw-head">${spriteImg(main.pet)}<div style="min-width:0"><div class="kicker">New friend</div><div class="title"><span>${esc(def.name || main.pet)}</span></div><div class="note">${esc(def.blurb || "")}</div></div></div>`
+    : `<div class="unlock rw-head"><img class="rw-big" alt="" src="${rank ? C.medalPic(rank.id) : gifts0 ? C.presentPic() : C.medalPic((C.rankOf(lv) || {}).id || "none")}"><div style="min-width:0"><div class="kicker">${rank ? "New rank" : "Level up"}</div><div class="title"><span>${esc(rank ? rank.name : main.title)}</span></div><div class="note">${rank ? `Level ${lv}. Your pets can wear it now.` : gifts0 ? "I got you a present." : ""}</div></div></div>`;
+  const gifts = main.kind === "unlock" ? got.filter((r) => r.id !== main.pet) : got;
+  const row = gifts.length ? `<div class="rw-row">${gifts.slice(0, 4).map((r) => `<div class="rw">${rewardPic(r)}<span>${esc(r.name)}</span></div>`).join("")}</div>` : "";
+  const others = all.filter((n) => n !== main && n.kind !== "unlock"), more = others.length ? `<div class="note rw-more">Also ${esc(others.slice(0, 3).map(noticeLine).join(", ").replace(/, ([^,]*)$/, " and $1"))}.</div>` : "";
+  const first = got[0];
+  const open = gifts0 ? { label: "Open present", cls: first ? "" : "primary", run: openPresent } : null;
+  showBubble(head + row + more, [first && { label: useLabel(first), cls: "primary", run: () => useReward(first) }, open || seeAll, closeX].filter(Boolean), got.length || open ? 14000 : 7000);
+}
+// unwrap the next present, right here in the bubble
+async function openPresent() {
+  const C = window.Cosmetics, g = C.openGift(settings, (progress && progress.level) || 0); if (!g) return hideBubble();
+  settings = { ...settings, ...g.save }; invoke("save_settings", { settings }).catch(() => {});
+  const left = C.waiting(settings, (progress && progress.level) || 0), r = g.reward, img = window.PixelPet.render(species(), { mode: "front", phase: 1, tail: 0, eyes: "love", wear: "color:" + r.id }).toDataURL();
+  currentView = "msg"; feel("win");
+  showBubble(`<div class="unlock rw-head"><img class="rw-big" alt="" src="${img}"><div style="min-width:0"><div class="kicker">A new color</div><div class="title"><span>${esc(r.name)}</span></div><div class="note">It works on every pet.</div></div></div>`,
+    [{ label: "Put it on", cls: "primary", run: () => useReward(r) }, left ? { label: "Next one", run: openPresent } : null, closeX].filter(Boolean), 14000);
+}
 async function switchPet(id) {
-  const next = { ...settings, species: id };
-  if (!settings.pet_name || defaultNames().includes(settings.pet_name)) next.pet_name = window.PETS[id].name;
+  const next = { ...settings, ...window.Cosmetics.bringOut(settings, id) };
   try { await invoke("save_settings", { settings: next }); } catch { settings = next; applySettings(); }
 }
 
 // ================================================================== noticing you
 // Looks at you when your mouse comes close, glances toward it when it's around,
-// and if you wiggle your mouse right next to it (and "Come to my mouse" is on,
-// and you're not working), it wants to play chase.
 let nearCursor = false, lastTurn = 0, sfCache = 1;
 async function cursorLogical() {
   if (DEMO) return null;
   // (already in logical screen points, on every display)
   try { const c = await invoke("cursor_pos"); return c ? { x: c[0], y: c[1] } : null; } catch { return null; }
 }
-const idleish = () => !walking && !jumping && !falling && !dragging && !playing;
-let samples = [], lastPlay = 0, noticeDelay = 350;
+const idleish = () => !scripted && !walking && !jumping && !falling && !dragging;
+let noticeDelay = 350;
 // checks quickly while your mouse is near the pet, lazily while it's far away
 (function noticeLoop() { setTimeout(async () => { try { await noticeTick(); } finally { noticeLoop(); } }, noticeDelay); })();
 async function noticeTick() {
@@ -1988,28 +2315,23 @@ async function noticeTick() {
   const c = await cursorLogical();
   if (!c) return;
   {
+    const t = performance.now(), m = cursorAt;
+    if (!m || Math.hypot(c.x - m.x, c.y - m.y) > 4) stillSince = Date.now();
+    const r1 = lastRect || petRect(), qx = r1.x + S / 2, qy = r1.y + S / 2;
+    if (m && t - m.t < 1500 && Math.abs(c.y - qy) < S * 1.6 && (m.x - qx) * (c.x - qx) < 0 && Math.abs(c.x - m.x) / (t - m.t) > 1.1 && !working()) happened("mouse", 6e3); // (right past its nose, fast)
+    cursorAt = { x: c.x, y: c.y, t };
+  }
+  {
     const r0 = lastRect || petRect();
     const far = Math.hypot(c.x - (r0.x + S / 2), c.y - (r0.y + S / 2)) > 650;
-    noticeDelay = far && !playing && !hovering ? (saver ? 2500 : 1200) : (saver ? 700 : 350);
+    noticeDelay = far && !hovering ? (saver ? 2500 : 1200) : (saver ? 700 : 350);
   }
   const r = lastRect || petRect();
   const px = r.x + S / 2, py = r.y + S / 2;
   // the "hovering" flag can get stuck if the window moves out from under the mouse
   if (hovering && !(c.x >= r.x && c.x <= r.x + S && c.y >= r.y && c.y <= r.y + S)) { hovering = false; applyMood(); }
-  // wiggle detection (for play)
-  const prev = samples[samples.length - 1];
-  samples.push({ x: c.x, y: c.y, t: performance.now() });
-  if (samples.length > 8) samples.shift();
-  if (prev && !playing && !visit && !hovering && settings.roam && settings.follow_mouse && place.s !== "wall" && place.s !== "free" && activity.state === "awake" && !working()
-      && performance.now() - lastPlay > 3 * 60e3 && Math.abs(c.y - py) < S * 1.2 && Math.abs(c.x - px) < S * 1.6) {
-    let swings = 0, lastDir = 0;
-    for (let i = 1; i < samples.length; i++) {
-      const dx = samples[i].x - samples[i - 1].x;
-      if (Math.abs(dx) > 25) { const d = Math.sign(dx); if (d !== lastDir) { swings++; lastDir = d; } }
-    }
-    if (swings >= 5 && !bubbleOpen) { samples = []; startPlay(c); return; }
-  }
   if (!idleish() || hovering) return;
+  if (visit) { nearCursor = false; return; } // with a friend over it looks at the friend, not at your mouse
   const d = Math.hypot(c.x - px, c.y - py);
   const was = nearCursor;
   nearCursor = d < S * 1.7 && place.s !== "wall";
@@ -2025,68 +2347,46 @@ async function noticeTick() {
     setFacing(Math.sign(c.x - px));
   }
   if (was !== nearCursor) applyMood();
+  if (nearCursor && !was && !napping && !working() && !bubbleOpen && !feeling && !posing && performance.now() - lastPerk > 20e3) { lastPerk = performance.now(); bounce("perk", 340); } // (oh, it's you!)
 }
+let lastPerk = -1e6;
 
-// ---------- play: chase the cursor
-let playing = false, playEnd = 0, chaseX = null;
-async function startPlay(c0) {
-  if (playing || !place || (place.s !== "ground" && place.s !== "ledge")) return;
-  wake();
-  const w0 = place.s === "ledge" ? winById(place.id) : null;
-  chaseX = w0 ? c0.x - w0.x : c0.x;
-  playing = true;
-  // the play bow: "let's go!" (then it sprints)
-  if (["bound", "dog"].includes(gait())) { rest = "bow"; sprite && sprite.set({ mode: "bow", eyes: "happy" }); }
-  else { sprite && sprite.set({ mode: "crouch", eyes: "happy" }); hopOnce(); }
-  await sleep(450);
-  if (!playing) return;
-  playEnd = performance.now() + rand(7000, 11000);
-  setTempMood("happy", 11000);
-  if (Math.random() < 0.5) speak("play", {}, { priority: "react" });
-  let lastPounce = 0;
-  const poll = setInterval(async () => {
-    const c = await cursorLogical();
-    if (!c || !playing) return;
-    const w = place.s === "ledge" ? winById(place.id) : null;
-    chaseX = w ? c.x - w.x : c.x;
-    // your cursor's just above its head? POUNCE
-    const r = petRect(), cx = r.x + S / 2, now = performance.now();
-    if (!lift && now - lastPounce > 650 && Math.abs(c.x - cx) < S * 0.9 && c.y < r.y + S * 0.35 && c.y > r.y - S * 1.7) {
-      lastPounce = now;
-      sprite && sprite.set({ mode: "crouch", eyes: "happy" }); // wind up…
-      await sleep(90);
-      if (!playing) return;
-      lift = { t0: performance.now(), dur: 480, h: clamp(r.y + S * 0.45 - c.y, S * 0.35, S * 1.25) };
-      applyMood(); // …and leap
-      particle("spark", 60);
-    } else if (!lift && Math.random() < 0.05) hopOnce(); // too excited to just run
-  }, 70);
-  walkTo(alongOf(), () => {
-    clearInterval(poll);
-    const was = playing;
-    playing = false;
-    chaseX = null;
-    lastPlay = performance.now();
-    if (!was) return;
-    xpEvent("play");
-    energy = Math.max(0, energy - 15);
-    rest = "front";
-    applyMood();
-    if (Math.random() < 0.6) setTimeout(() => speak("play_tired", {}, { priority: "react" }), 300);
-    scheduleBehavior();
-  }, { follow: () => (playing && performance.now() < playEnd && chaseX != null ? chaseX : null), run: 520 });
+// ---------- games (games.js): they live in the bubble, and the pet plays along
+const demoMouse = { x: 0, y: 0, down: false };
+if (DEMO) for (const k of ["mousemove", "mousedown", "mouseup"]) document.addEventListener(k, (e) => { demoMouse.x = e.clientX; demoMouse.y = e.clientY; demoMouse.down = !!(e.buttons & 1); }, true);
+function gameCtx() {
+  const id = species();
+  return {
+    id, name: settings.pet_name, body: bubbleBody, esc, icon: iconHtml, hide: hideBubble, feel,
+    show: async (html, actions) => { currentView = "game"; clearTempMood(); await showBubble(html, actions, 180000); },
+    alive: () => bubbleOpen && currentView === "game" && species() === id,
+    wear: window.Cosmetics.wear(settings, "", id),
+    // where your mouse is inside the bubble's window, and whether it's pressed
+    cursor: async () => { if (DEMO) return demoMouse; try { const p = await invoke("pointer"); return p ? { x: p[0] - winState.x, y: p[1] - winState.y, down: p[2] } : null; } catch { return null; } },
+    // every click keeps it open; walk away for a few minutes and it tidies itself up
+    touch: () => { if (hideAt) { hideAt = Date.now() + 180000; hardHideAt = hideAt + 60000; } },
+    again: (on) => { const b = bubbleActions.querySelector(".gagain"); if (b) b.style.visibility = on ? "" : "hidden"; },
+    won: (who) => { xpEvent("play"); lastSpoke = Date.now(); gameEnd = who; },
+  };
 }
-function caughtCursor() {
-  if (!playing) return;
-  playing = false;
-  stopWalking();
-  setTempMood("celebrate", 1800);
-  burst(6);
-  xpEvent("play");
-  lastPlay = performance.now();
-  setTimeout(() => speak("caught", {}, { priority: "high" }), 200);
-  scheduleBehavior();
+function clearTempMood() { clearTimeout(tempMoodTimer); tempMood = null; applyMood(); }
+// Settings → Pet → Moves: "show me this one"
+async function performMove(act, pose) {
+  const wait = async (ok, n = 30) => { for (let i = 0; i < n && !ok(); i++) await sleep(100); return ok(); };
+  if (visit) return say("I've got a friend over. Ask me after!");
+  if (dragging || falling || jumping) await wait(() => !dragging && !falling && !jumping);
+  if (hiddenUntil) await showAgain();
+  if (scripted) { scripted = 0; await wait(() => !arena); }
+  if (napping) wake(false);
+  if (bubbleOpen) { closeBubbleQuiet(); await layout(); }
+  stopWalking(); clearTimeout(behaveTimer);
+  if (place && place.s === "wall") await jumpOffWall();
+  if (place && place.s === "ledge") await hopDown();
+  await wait(() => !jumping && !falling && !scripted && !arena);
+  if (!(pose ? await (nearCursor = false, feelN++, (feeling = 0), clearTempMood(), holdPose(pose, 7000)) : await showOff({ act }))) say("I need to be on the ground for that one.");
+  nextAct = performance.now() + 60e3; scheduleBehavior();
 }
+if (!DEMO) listen("play-move", (e) => performMove((e.payload || {}).act, (e.payload || {}).pose));
 
 // ================================================================== personality: what the pet says, and why
 // The pet has its own voice (voice.js). This part decides *when* it has a good
@@ -2155,7 +2455,7 @@ function sayClose(mood = "love") {
   const t = window.Voice.close(species());
   if (!t) return false;
   setTempMood(mood, 3000);
-  hearts();
+  feel("love");
   say(t);
   return true;
 }
@@ -2164,7 +2464,7 @@ function checkAnniversary() {
   const n = daysTogether();
   if (!ANNIVERSARIES.includes(n) || (life.said && life.said["anniv" + n])) return false;
   if (!speak("anniv", { n }, { priority: "high", mood: "love", moodMs: 4000 })) return false;
-  hearts();
+  feel("love");
   life.said = { ...(life.said || {}), ["anniv" + n]: 1 };
   saveLife();
   return true;
@@ -2198,7 +2498,7 @@ function overBudget() {
   return spokenAt.length >= (BUDGET[settings.chattiness] || BUDGET.normal);
 }
 function canSpeak(priority) {
-  if (!sprite || !place || dragging || falling || jumping || bubbleOpen || visit) return false;
+  if (!sprite || !place || dragging || falling || jumping || bubbleOpen || visit || scripted) return false;
   if (inCall()) return false; // you're on a call: not a peep
   if (activity.state !== "awake" && priority !== "high") return false;
   if (priority !== "high" && overBudget()) return false;
@@ -2227,15 +2527,12 @@ function speak(key, vars = {}, opts = {}) {
   say(text);
   return true;
 }
-// a reaction without words: turn to you, hop, a heart or a note, a little sparkle
+// a reaction without words: something small, its own way
 function nonVerbal(mood) {
-  const r = Math.random();
   rest = "front"; applyMood();
-  if (mood) setTempMood(mood, 1600);
-  if (r < 0.3) { hopOnce(); particle("heart", 120); }
-  else if (r < 0.55) particle(activity.category === "music" || activity.category === "listening" ? "note" : "spark", 0);
-  else if (r < 0.8) { squish(); particle("heart", 0); }
-  else setTempMood("happy", 1400);
+  if (mood && mood !== "celebrate") setTempMood(mood, 1600);
+  if (Math.random() < 0.2 && ["music", "listening"].includes(activity.category)) particle("note", 0);
+  feel(mood === "celebrate" ? "win" : mood === "love" ? "love" : "small");
 }
 function speakToday(dayKey, key, vars, opts) {
   if (doneToday(dayKey)) return false;
@@ -2251,7 +2548,7 @@ function react(key, chance = 1) {
 // ---------- following your work
 let sess = { key: "", label: "", cat: "", start: 0, said: 0 }; // one unbroken stretch on a project/app
 let lastEnter = {}, prevCat = "", nonWorkSince = 0;
-let todayTotal = 0, yesterdayTotal = 0, todayWork = 0, yesterdayWork = 0, todayTop = null, lastRecapAt = 0, todayExports = 0;
+let todayTotal = 0, yesterdayTotal = 0, todayWork = 0, yesterdayWork = 0, todayTop = null, lastRecapAt = 0, totalsDay = "", todayExports = 0;
 
 function reactToActivity() {
   const now = Date.now();
@@ -2282,7 +2579,7 @@ function reactToActivity() {
       if (cat === "coding" && /godot|unity|unreal|gamemaker|defold|rpg maker/i.test(app)) key = activity.project ? "enter_gamedev_project" : "enter_gamedev";
       const loved = window.Voice.loves(species());
       const fav = (loved === cat || loved === scene) && app;
-      if (fav && Math.random() < 0.7 && speak("loves", { app }, { mood: "love" })) { lastEnter[scene] = now; hearts(); }
+      if (fav && Math.random() < 0.7 && speak("loves", { app }, { mood: "love" })) { lastEnter[scene] = now; feel("love"); }
       else if ((app || media) && window.Voice.has(key, species()) && Math.random() < 0.6 && speak(key, { app, project: activity.project, title: media && media.title }, { mood: "happy" })) lastEnter[scene] = now;
     }
     nonWorkSince = ["browsing", "chatting", "other"].includes(scene) ? now : 0;
@@ -2327,7 +2624,7 @@ function noticeScreen(prev, cur) {
     const m = cur.media || {}, pm = prev.media || {};
     if (m.kind === "episode" && pm.kind === "episode" && m.show && m.show === pm.show && m.episode > pm.episode && cooled("watch_next", 20 * 60e3)) {
       if (Math.random() < 0.55 && speak("watch_next", { n: m.episode }, { priority: "low", mood: "happy" })) cool("watch_next");
-      else { hopOnce(); particle("spark", 100); cool("watch_next"); }
+      else { feel("small"); cool("watch_next"); }
     } else if (m.title && pm.title && m.title !== pm.title && cooled("watch_new", 20 * 60e3)) {
       if (Math.random() < 0.45 && speak("watch_new", { title: m.title }, { priority: "low", mood: "happy" })) cool("watch_new");
     } else if (prev.playing && !cur.playing && cooled("watch_pause", 30 * 60e3)) {
@@ -2340,6 +2637,7 @@ function noticeScreen(prev, cur) {
     if (!cur.edited && editedSince[cur.file]) {
       const mins = (now - editedSince[cur.file]) / 60e3;
       delete editedSince[cur.file];
+      if (mins >= 10) happened("saved", 15e3);
       if (mins >= 25 && cooled("saved", 3 * 3600e3) && Math.random() < 0.6 && speak("saved_long", { file: cur.file }, { mood: "happy" })) cool("saved");
     }
   }
@@ -2348,7 +2646,7 @@ function noticeScreen(prev, cur) {
     lastSongAt = now;
     const name = shortSong(cur.song);
     if (name && cooled("song", 40 * 60e3) && Math.random() < 0.3) { if (speak("song", { song: name }, { priority: "low", mood: "music" })) cool("song"); }
-    else { hopOnce(); particle("note", 100); }
+    else if (due("music") && !working()) happened("music"); else { feel("small"); particle("note", 200); }
   }
 }
 // checked once a minute: things that take time to notice
@@ -2409,6 +2707,7 @@ function sayHello() {
 
 async function refreshTotals() {
   if (DEMO) return;
+  const day = new Date().toDateString();
   try {
     const [d1, d2] = await Promise.all([invoke("get_recap", { days: 1 }), invoke("get_recap", { days: 2 })]);
     const workSecs = (r) => (r.by_category || []).filter((c) => DEEP.includes(c.name)).reduce((a, c) => a + c.seconds, 0);
@@ -2418,7 +2717,7 @@ async function refreshTotals() {
     yesterdayWork = Math.max(0, workSecs(d2) - todayWork);
     todayTop = (d1.by_project || []).find((p) => p.seconds >= 20 * 60 && DEEP.includes(p.category)) || null;
     todayExports = (d1.events || []).length;
-    lastRecapAt = Date.now();
+    lastRecapAt = Date.now(); totalsDay = day;
   } catch {}
 }
 
@@ -2452,7 +2751,7 @@ let nextIdle = Date.now() + 6 * 60e3, lastNight = 0;
 async function chatterTick() {
   if (DEMO || !sprite || !place) return;
   const now = Date.now();
-  if (now - lastRecapAt > 10 * 60e3) await refreshTotals();
+  if (now - lastRecapAt > 10 * 60e3 || totalsDay !== new Date().toDateString()) await refreshTotals(); // (a new day starts from nothing)
   noticeOverTime();
 
   // it's really late
@@ -2524,8 +2823,8 @@ if (!DEMO) listen("visitor-evt", (e) => {
   const p = e.payload || {};
   if (p.evt === "poked" && visit) visitPoked(false);
   // you picked up the friend: your pet's startled, then relieved when it's back
-  if (p.evt === "grabbed" && visit) { setTempMood("surprised", 2500); particle("bang", 0); }
-  if (p.evt === "dropped" && visit) { setTempMood("happy", 1500); hopOnce(); }
+  if (p.evt === "grabbed" && visit) { scripted = 0; setTempMood("surprised", 2500); particle("bang", 0); }
+  if (p.evt === "dropped" && visit) feel("small");
   const k = p.evt + (p.id ? ":" + p.id : "");
   const r = vWaiters.get(k);
   if (r) { vWaiters.delete(k); r(p); }
@@ -2534,19 +2833,11 @@ const vWait = (key, ms) => new Promise((res) => {
   const t = setTimeout(() => { vWaiters.delete(key); res(null); }, ms);
   vWaiters.set(key, (p) => { clearTimeout(t); res(p || true); });
 });
-function friendsMem() { try { return JSON.parse(localStorage.getItem("dp-friends") || "{}"); } catch { return {}; } }
-function saveFriends(m) { try { localStorage.setItem("dp-friends", JSON.stringify(m)); } catch {} }
-
 function pickFriend() {
-  const me = species(), f = friendsMem();
-  const pool = Object.keys(window.PETS).filter((id) => id !== me && petUnlocked(id));
-  if (!pool.length) return null;
-  // friends you've seen before come back a bit more often, but everyone gets a turn
-  const w = pool.map((id) => 1 + Math.min(5, (f[id] && f[id].visits) || 0) * 0.25);
-  let r = Math.random() * w.reduce((a, b) => a + b, 0);
-  for (let i = 0; i < pool.length; i++) { r -= w[i]; if (r <= 0) return pool[i]; }
-  return pool[0];
+  const pool = Object.keys(window.PETS).filter((id) => id !== species() && petUnlocked(id));
+  return pool.length ? window.Friends.choose(species(), pool) : null;
 }
+const petName = (id) => window.Cosmetics.nameOf(settings, id);
 
 // where the friend stands and how it arrives
 function surfaceLimits() {
@@ -2596,19 +2887,27 @@ async function watchTogetherLine() {
     await hostSay(hostLine("watch_quiet_back"));
   }
 }
+// the characters talk with their hands: which gesture depends on what's being said
+function talkAct(id, t) {
+  if (!window.Moves.isPerson(id) || Math.random() < 0.3) return null;
+  return "talk." + (/^(…|um|sorry)|secret|don't laugh/i.test(t) ? "shy" : /!/.test(t) ? pick(["wow", "wow", "tell"]) : /\?/.test(t) ? "ask" : /^(yes|yeah|sure|okay|same|deal|nice|good|true)\b/i.test(t) ? "nod" : /^(no|never|whatever|sure you)\b|not that/i.test(t) ? "meh" : pick(["tell", "tell", "nod", "meh"]));
+}
 async function hostSay(text, ms) {
+  await regroup();
   if (!text || !visit || visit.aborted) return;
   vEmit({ cmd: "hush" });
   vEmit({ cmd: "pose", mode: visit.sitting ? "sit" : "stand", facing: -visit.side });
   say(text, (ms || readMs(text)) + 300, [], { who: settings.pet_name });
+  const g = talkAct(species(), text); if (g && !visit.sitting) actOut(g);
   await sleep(ms || readMs(text));
 }
 async function guestSay(text, ms) {
+  await regroup();
   if (!text || !visit || visit.aborted) return;
   if (bubbleOpen && currentView === "msg") { closeBubbleQuiet(); layout(); }
   setFacing(visit.side);
-  if (!visit.sitting) vEmit({ cmd: "pose", mode: "front" });
-  vEmit({ cmd: "say", text, who: visit.name, ms: (ms || readMs(text)) + 300 });
+  if (!visit.sitting) vEmit({ cmd: "pose", mode: "stand", facing: -visit.side }); // (they talk to each other, not to you)
+  vEmit({ cmd: "say", text, who: visit.name, ms: (ms || readMs(text)) + 300, act: visit.sitting ? null : talkAct(visit.id, text) });
   await sleep(ms || readMs(text));
   if (visit && !visit.sitting) vEmit({ cmd: "pose", mode: "stand", facing: -visit.side });
 }
@@ -2621,25 +2920,36 @@ function visitPoked(onHost) {
   if (!visit || visit.aborted || visit.poked) return;
   visit.poked = true;
   setTimeout(() => visit && (visit.poked = false), 6000);
-  if (onHost) { setTempMood("happy", 1500); hearts(); xpEvent("pet"); }
+  if (onHost) { feel("love"); xpEvent("pet"); }
   else { vEmit({ cmd: "say", text: guestLine("v_poked"), who: visit.name, ms: 2600 }); }
 }
 
+let inviting = false; // (one friend at a time: a second invite while the first is on its way does nothing)
 async function startVisit(invited) {
-  if (ducked) return false;
-  if (!DEMO && (await checkFullscreen())) return false;
-  if (visit || DEMO || !place || dragging || falling || jumping || playing || focusEnd || activity.state !== "awake") return false;
-  if (bubbleOpen) { if (currentView !== "msg") return false; closeBubbleQuiet(); await layout(); }
+  if (inviting || visit) return false;
+  inviting = true;
+  try { return await beginVisit(invited); } finally { inviting = false; }
+}
+async function beginVisit(invited) {
+  const no = (why) => { invoke("debug_log", { text: "no visit: " + why }).catch(() => {}); return false; }; // (says why, in debug runs)
+  if (ducked || hiddenUntil) return no("hidden");
+  if (invited && activity.state !== "awake") { activity.state = "awake"; if (napping) wake(); applyMood(); } // (you clicked it, so you're here, even if it hasn't noticed yet)
+  if (!DEMO && (await checkFullscreen())) return no("full screen");
+  if (visit || scripted || DEMO || !place || dragging || falling || jumping || focusEnd || activity.state !== "awake") return no(JSON.stringify({ visit: !!visit, scripted, place: !!place, dragging, falling, jumping, focusEnd, state: activity.state }));
+  if (bubbleOpen) { if (currentView !== "msg") return no("popup " + currentView); closeBubbleQuiet(); await layout(); }
   stopWalking();
   if (napping) wake();
   if (place.s === "wall") await jumpOffWall();
   if (place.s === "ledge") await hopDown();
-  if (!place || (place.s !== "ground" && place.s !== "free")) return false;
+  if (!place || (place.s !== "ground" && place.s !== "free")) return no("place " + (place && place.s));
+  if (misplaced()) { clampPlace(); await layout(); }
+  // you asked for company: run there, so you're not left waiting (slow pets still trot)
+  const pace = (t, stroll) => (invited ? hostMult(clamp(Math.abs(t - place.x) / 2.4, 170, 340) * clamp(prof().speed, 0.8, 1.25)) : stroll);
   // on the Dock? hop down to the floor first, so the friend can walk in from the edge
   if (place.s === "ground" && place.lvl === "dock" && dock) {
     const left = place.x - dock.x < dock.x + dock.w - place.x;
     const t = left ? dock.x - BODY() - 12 : dock.x + dock.w + BODY() + 12;
-    if (t > area.x0 + S / 2 && t < area.x1 - S / 2) await walkHost(t, 1.4);
+    if (t > area.x0 + S / 2 && t < area.x1 - S / 2) await walkHost(t, pace(t, 1.4));
   }
   const id = pickFriend();
   let plan = id && planVisit();
@@ -2649,32 +2959,41 @@ async function startVisit(invited) {
     const toward = dock ? (place.x < dock.x ? -1 : 1) : (place.x < (area.x0 + area.x1) / 2 ? -1 : 1);
     const t = toward < 0 ? lo + S * 1.25 : hi - S * 1.25;
     if (t >= lo && t <= hi && Math.abs(t - place.x) < 400) {
-      await walkHost(t, 1.3);
+      await walkHost(t, pace(t, 1.3));
       const again = planVisit();
       if (again) plan = again;
     }
   }
-  if (!plan) return false;
-  visit = { id, name: (window.PETS[id] || {}).name || id, ...plan, aborted: false, act: null, long: invited ? Math.random() < 0.6 : Math.random() < 0.35 };
+  if (!plan) return no("no room " + JSON.stringify({ id, place, dock, lim: surfaceLimits() }));
+  window.Friends.migrate(species());
+  visit = { id, me: species(), name: petName(id), ...plan, aborted: false, act: null, long: invited ? Math.random() < 0.6 : Math.random() < 0.35 };
+  let ok = true;
   try { await runVisit(); }
-  catch (e) { console.error("visit", e); }
+  catch (e) { // (whatever went wrong, the friend still leaves in a puff instead of blinking out)
+    ok = false; console.error("visit", e); invoke("debug_log", { text: "visit failed: " + (e && e.stack || e) }).catch(() => {});
+    if (visit && visit.greeted) { const gone = vWait("gone", 1500); vEmit({ cmd: "hush" }); vEmit({ cmd: "poof" }); await gone; }
+  }
   finally {
     vWaiters.clear();
-    if (!DEMO) invoke("visitor_close").catch(() => {});
     visit = null;
+    scripted = 0;
     rest = "front";
     applyMood();
+    if (!dragging && !falling && !jumping) await closeArena(); else leaveArena();
+    if (!DEMO) { if (visitCloseAt) clearTimeout(visitCloseAt); visitCloseAt = setTimeout(() => { visitCloseAt = 0; if (!visit) invoke("visitor_close").catch(() => {}); }, 300); } // (taking a window down is work: not in the middle of my own)
     scheduleBehavior(8000);
   }
-  return true;
+  return ok;
 }
 
+let visitCloseAt = 0;
 async function runVisit() {
   const v = visit;
   setFacing(v.side);
   rest = "stand";
   applyMood();
   const startX = v.arrive === "walk" ? v.startX : v.vx;
+  await openArena(v.feet);
   const ready = vWait("ready", 6000);
   // (the window itself always opens on this screen; walking in, the friend slides into view)
   await invoke("visitor_open", { x: clamp(startX - S / 2, area.x0, area.x1 - S), y: v.feet - S, size: S });
@@ -2683,20 +3002,22 @@ async function runVisit() {
   const shown = vWait("shown", 5000);
   vEmit({
     cmd: "init", species: v.id, S, x: startX, feet: v.feet, facing: -v.side, poof: v.arrive === "poof",
-    area: { x0: area.x0, x1: area.x1, y0: area.y0 }, bubbleShift: v.side * S * 0.55,
+    area: { x0: area.x0, x1: area.x1, y0: area.y0 }, stage: arena, bubbleShift: v.side * S * 0.55,
     theme: settings.theme === "light" || settings.theme === "dark" ? settings.theme : null,
-    hat: typeof seasonalHat === "function" ? seasonalHat() : "",
+    hat: "", wear: window.Cosmetics.wear(settings, "", v.id), // the friend shows up in its own outfit
   });
-  await shown;
+  if (!(await shown)) throw new Error("the friend never showed up"); // (never chat with nobody)
   setTempMood("surprised", 1100); // who's that?
   if (v.arrive === "walk") {
+    const o = { scene: "enter", seed: Math.floor(Math.random() * 1e9), S, lo: v.lo, hi: v.hi, floor: v.feet, b: { id: v.id, x: v.startX }, home: { a: place.x, b: v.vx } };
     const arrived = vWait("arrived:in", 25000);
-    vEmit({ cmd: "walk", x: v.vx, speed: 115 * guestProf().speed, id: "in" });
+    vEmit({ cmd: "chase", o, t0: Date.now() + 350, id: "in" });
     await arrived;
   }
   if (v.aborted) return leave();
   await sleep(rand(200, 900));
   await greet();
+  v.greeted = true;
   if (v.aborted) return leave();
   // sometimes it's just a quick hello on the way past
   if (!v.firstTime && Math.random() < 0.12) { v.quick = true; await beat(); await guestSay(guestLine("v_quick")); return leave(); }
@@ -2725,7 +3046,7 @@ async function visitTopics() {
   await refreshTotals();
   await refreshProgress();
   const h = new Date().getHours();
-  if (h >= 23 || h < 5) out.push({ id: "late", a: ["It's really late…", "Is it just me or is it super late?", "They're still up?"], b: ["Should we tell them to go to bed?", "Someone has to say it.", "Sleep is important, you know."], c: ["Go to bed! 🌙", "Bedtime! 🌙", "Sleep soon, okay? 🌙"], act: "stare", w: 6 });
+  if (h >= 23 || h < 5) out.push({ id: "late", a: ["It's really late…", "Is it just me or is it super late?", "They're still up?"], b: ["Should we tell them to go to bed?", "Someone has to say it.", "Sleep is important, you know."], c: ["Go to bed!", "Bedtime!", "Sleep soon, okay?"], act: "stare", w: 6 });
   if (todayExports) out.push({ id: "finished", a: [`You finished ${todayExports > 1 ? todayExports + " things" : "something"} today!`, `${todayExports > 1 ? todayExports + " things" : "Something"} finished today. Big day.`], b: ["No way! Party time!", "So proud of you.", "Look at you go.", "That deserves a dance."], act: "dance", w: 5 });
   if (todayTop) out.push({ id: "top", a: [`They spent ${fmt(todayTop.seconds)} on ${todayTop.name} today.`, `${todayTop.name} got ${fmt(todayTop.seconds)} today.`, `Big ${todayTop.name} day. ${fmt(todayTop.seconds)}.`], b: ["Wow. Respect.", "That's dedication.", "Someone get them a snack.", "Are they taking breaks?", "It's going to be so good."], w: 4 });
   else if (todayTotal > 0 && todayTotal < 1800) out.push({ id: "easy", a: ["They're taking it easy today.", "Quiet day today.", "Slow day, huh?"], b: ["Good. Rest days matter.", "Everyone needs those.", "Recharging. Smart."], w: 1 });
@@ -2736,7 +3057,7 @@ async function visitTopics() {
 }
 // topics from the last few visits (any friend) get skipped, so chats don't repeat
 function recentTopics() { try { return JSON.parse(localStorage.getItem("dp-topics") || "[]"); } catch { return []; } }
-function rememberTopic(id) { try { localStorage.setItem("dp-topics", JSON.stringify([...recentTopics().filter((t) => t !== id), id].slice(-8))); } catch {} }
+function rememberTopic(id) { try { localStorage.setItem("dp-topics", JSON.stringify([...recentTopics().filter((t) => t !== id), id].slice(-14))); } catch {} }
 const one = (x) => (Array.isArray(x) ? pick(x) : x);
 function pickW(list) {
   let r = Math.random() * list.reduce((a, t) => a + (t.w || 1), 0);
@@ -2751,48 +3072,72 @@ function pickW(list) {
 //    to a race, the penguin wants tea, the raccoon brings stuff from your trash)
 //  - your day: what you worked on, what you shipped, what you're doing right now
 // and sometimes it's just a quick "hi!" on the way past.
-const beat = () => sleep(rand(400, 1800)); // people don't talk on a metronome
+const beat = async () => { await sleep(rand(400, 1800)); await regroup(); }; // people don't talk on a metronome
+// You picked your pet up while a friend was over: wait until it's down again, then it walks back
+// to its friend. Put it somewhere the friend can't follow (a window, the Dock) and the visit ends.
+async function regroup() {
+  const v = visit;
+  if (!v || v.aborted || (arena && !dragging && !falling && !jumping)) return;
+  for (let i = 0; i < 300 && !v.aborted && (dragging || falling || jumping || carrying); i++) await sleep(100);
+  await sleep(250);
+  if (v.aborted || visit !== v || arena) return;
+  if (dragging || falling || jumping || !place || place.s !== "ground" || Math.abs(petRect().y + S - v.feet) > 3) { v.aborted = "drag"; return; }
+  v.sitting = false; rest = "stand";
+  stopWalking(); clearTimeout(behaveTimer);
+  await openArena(v.feet);
+  const t = clamp(v.vx - v.side * S * 1.05, area.x0 + S / 2, area.x1 - S / 2);
+  if (Math.abs(t - place.x) > 6) await walkHost(t, 1.8);
+  if (v.aborted) return;
+  setFacing(v.side); vEmit({ cmd: "pose", mode: "stand", facing: -v.side });
+}
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
-// hello, shaped by your history (and who happens to speak first)
+// hello, shaped by the history these two have (friends.js): first how they greet each other,
+// then what they say about it
 async function greet() {
-  const v = visit, mem = friendsMem()[v.id] || {};
-  const n = mem.visits || 0, since = mem.last ? Date.now() - mem.last : Infinity;
-  v.mem = mem;
-  v.firstTime = n === 0;
-  if (n === 0) { await hostSay(hostLine("v_meet")); await beat(); await guestSay(guestLine("v_meet_back")); return; }
-  const [hk, gk, mood] =
-    since > 5 * 864e5 ? ["v_long", "v_long_back", "happy"] :
-    since < 3 * 3600e3 ? ["v_again", "v_again_back", null] :
-    n >= 5 ? ["v_bestie", "v_bestie_back", "love"] : ["v_greet", "v_greet_back", null];
-  const r = Math.random();
-  if (r < 0.2) {
-    // no words, just happy to see each other
-    hopOnce(); vEmit({ cmd: "squish" }); vEmit({ cmd: "particle", name: "heart", n: 2 }); particle("heart", 200);
-    await sleep(rand(900, 1600));
-    await guestSay(guestLine(gk));
-  } else if (r < 0.45) {
-    await guestSay(asGuest(pick(["Hey!", "Hiii!", "Knock knock.", "Surprise!", "It's me!"])));
-    await beat();
-    await hostSay(hostLine(hk));
-  } else {
-    await hostSay(hostLine(hk));
-    if (mood) { setTempMood(mood, 2000); if (mood === "love") vEmit({ cmd: "particle", name: "heart", n: 2 }); }
-    await beat();
-    await guestSay(guestLine(gk));
-  }
+  const v = visit;
+  v.mem = window.Friends.of(species(), v.id);
+  const h = window.Friends.hello(species(), v.id, petName);
+  v.firstTime = !h.stage; v.stage = h.stage;
+  const say1 = async ([who, t], i) => { if (v.aborted) return; if (i) await sleep(rand(150, 700)); const me = who === "h" ? settings.pet_name : v.name, other = who === "h" ? v.name : settings.pet_name; t = t.replaceAll("{me}", me).replaceAll("{other}", other); await (who === "h" ? hostSay(asHost(t)) : guestSay(asGuest(t))); };
+  // strangers talk first and get close after; friends just go for it
+  const talkFirst = !h.stage && h.kind !== "sniff";
+  if (talkFirst) for (const [i, l] of h.lines.entries()) await say1(l, i);
+  if (v.aborted) return;
+  if (!(await together({ scene: "meet", kind: h.kind })) && !v.aborted) { feel("small"); vEmit({ cmd: "feel", kind: "small" }); await sleep(700); }
+  if (h.stage >= 3) setTempMood("love", 1800);
+  if (!talkFirst) for (const [i, l] of h.lines.entries()) await say1(l, i);
+  if (!h.lines.length) await sleep(rand(700, 1500));
+}
+// a scene for two, played in both windows at once
+async function together(extra) {
+  await regroup();
+  const v = visit;
+  if (!v || v.aborted || !arena || place.s !== "ground" || Math.abs(v.vx - place.x) < S * 0.6) return false;
+  const o = { seed: Math.floor(Math.random() * 1e9), S, lo: area.x0 + S / 2, hi: area.x1 - S / 2, floor: v.feet, a: { id: species(), x: place.x }, b: { id: v.id, x: v.vx }, home: { a: place.x, b: v.vx }, ...(extra.scene === "together" ? { lo: v.lo, hi: v.hi } : {}), ...extra };
+  const track = window.Moves.make(o);
+  vEmit({ cmd: "hush" }); await hideBubble();
+  if (!v || v.aborted || !arena) return false;
+  const t0 = Date.now() + 260, g = vWait("arrived:duo", track.n * 17 + 4000);
+  vEmit({ cmd: "chase", o, t0, id: "duo" });
+  const ok = await playTrack(track, t0, o);
+  await g;
+  if (!v.aborted) { setFacing(v.side); vEmit({ cmd: "pose", facing: -v.side, mode: "stand" }); }
+  return ok && track;
 }
 
 // the middle of the visit: a few beats from what's possible, in a random order
 async function talk() {
-  const v = visit, mem = v.mem || {}, n = mem.visits || 0;
+  const v = visit, mem = v.mem || {};
+  // something only these two would say: a new chapter each visit, never the same one twice
+  const ch = window.Friends.story(species(), v.id);
+  if (ch) { await beat(); await tell(ch.lines); if (v.aborted) return; if (ch.act && !v.didAct && !v.act) v.act = ch.act; await beat(); if (Math.random() < 0.6) return; }
   const beats = [];
-  const script = window.Voice.pairScript(species(), v.id);
-  if (script && Math.random() < (n === 0 ? 0.9 : 0.3)) beats.push("pair");
-  if (mem.lastAct === "race" && mem.lastWinner && !v.didAct && Math.random() < 0.55) beats.push("rematch");
-  else if (mem.gift && Math.random() < 0.22) beats.push("giftRecall");
-  if (window.Voice.visitBits(v.id).length && Math.random() < 0.65) beats.push("bit");
-  if (Math.random() < 0.5) beats.push("topic");
+  if (!ch && window.Voice.pairScript(species(), v.id) && window.Friends.once(species(), v.id, "voices")) beats.push("pair");
+  if (mem.act === "race" && mem.lw && !v.didAct && !v.act && Math.random() < 0.4) beats.push("rematch");
+  if (window.Voice.visitBits(v.id).length && Math.random() < 0.3) beats.push("bit");
+  beats.push("life"); if (Math.random() < 0.5) beats.push("life");
+  if (Math.random() < 0.3) beats.push("topic");
   if (activity.state === "awake" && activity.app && activity.category !== "other" && Math.random() < 0.3) beats.push("now");
   if (Math.random() < 0.2) beats.push("quiet");
   shuffle(beats);
@@ -2804,22 +3149,19 @@ async function talk() {
     await beat();
   }
 }
+async function tell(lines) { for (const [who, t] of lines) { if (!visit || visit.aborted) return; await (who === "h" ? hostSay(t) : guestSay(t)); await sleep(rand(80, 420)); } }
 async function runBeat(b) {
   const v = visit, mem = v.mem || {};
   if (b === "pair") {
     for (const [who, text] of window.Voice.pairScript(species(), v.id) || []) { if (v.aborted) return; await (who === "host" ? hostSay(text) : guestSay(text)); }
   } else if (b === "rematch") {
-    if (mem.lastWinner === "guest") { await hostSay(hostLine("rematch_host")); await guestSay(asGuest(pick(["You're on.", "Again? Okay.", "Prepare to lose."]))); }
+    if (mem.lw === v.id) { await hostSay(hostLine("rematch_host")); await guestSay(asGuest(pick(["You're on.", "Again? Okay.", "Prepare to lose."]))); }
     else { await guestSay(guestLine("rematch_guest")); await hostSay(asHost(pick(["Bring it!", "Sure, lose again.", "Okay!"]))); }
     if (!v.didAct) v.act = "race";
-  } else if (b === "giftRecall") {
-    await hostSay(hostLine("gift_recall", { gift: mem.gift }));
-    setTempMood("love", 2000);
-    await guestSay(guestLine("gift_recall_back"));
   } else if (b === "bit") {
     const bits = window.Voice.visitBits(v.id);
     let i = Math.floor(Math.random() * bits.length);
-    if (bits.length > 1 && i === mem.lastBit) i = (i + 1) % bits.length;
+    if (bits.length > 1 && i === mem.bit) i = (i + 1) % bits.length;
     v.bit = i;
     for (const [who, text] of bits[i].l) { if (v.aborted) return; await (who === "h" ? hostSay(asHost(text)) : guestSay(text)); }
     if (bits[i].act && !v.didAct && !v.act) v.act = bits[i].act;
@@ -2836,13 +3178,15 @@ async function runBeat(b) {
     else { await hostSay(asHost(one(t.a))); await guestSay(asGuest(one(t.b))); }
     if (t.c) await hostSay(one(t.c));
     if (t.act && !v.didAct && !v.act) v.act = t.act;
+  } else if (b === "life") { // who they are: tastes, fears, news. Told once, remembered later
+    await tell(window.Talks.chat(species(), v.id).lines);
   } else if (b === "now") {
     await watchTogetherLine();
   } else if (b === "quiet") {
     // just a moment together, looking at you
     rest = "front"; applyMood(); vEmit({ cmd: "pose", mode: "front" });
     await sleep(rand(1500, 3200));
-    if (Math.random() < 0.5) { particle(pick(["heart", "spark", "note"]), 0); vEmit({ cmd: "particle", name: pick(["heart", "spark"]) }); }
+    if (Math.random() < 0.5 && !v.sitting) { feel("small"); vEmit({ cmd: "feel", kind: "small" }); }
   }
 }
 
@@ -2859,9 +3203,9 @@ async function hangOut() {
     const r = Math.random();
     if (r < 0.35) await chillTogether();
     else if (r < 0.55) await wanderTogether();
-    else if (r < 0.8) await runBeat(pick(["topic", "now", "quiet", "bit", "quiet"]));
+    else if (r < 0.8) await runBeat(pick(["life", "life", "topic", "now", "quiet", "bit", "quiet"]));
     else {
-      const act = pickActivity({ lastAct: done[done.length - 1] });
+      const act = pickActivity({ act: done[done.length - 1] });
       if (act && !done.includes(act)) { v.act = act; done.push(act); await doActivity(); }
       else await chillTogether();
     }
@@ -2880,9 +3224,9 @@ async function chillTogether() {
     const r = Math.random();
     if (r < 0.25) { rest = "front"; applyMood(); }
     else if (r < 0.45) vEmit({ cmd: "pose", mode: sit ? "sit" : "front" });
-    else if (r < 0.6) { particle(pick(["heart", "note", "spark"]), 0); }
-    else if (r < 0.72) vEmit({ cmd: "particle", name: pick(["heart", "note", "spark", "z"]) });
-    else if (r < 0.8) { hopOnce(); vEmit({ cmd: "squish" }); }
+    else if (r < 0.6 && !sit) feel("small");
+    else if (r < 0.72 && !sit) vEmit({ cmd: "feel", kind: "small" });
+    else if (r < 0.8 && !sit) { feel("small"); vEmit({ cmd: "feel", kind: "small" }); }
     else { setFacing(v.side); vEmit({ cmd: "pose", facing: -v.side }); }
   }
   if (sit) { v.sitting = false; rest = "stand"; applyMood(); vEmit({ cmd: "pose", mode: "stand", facing: -v.side }); }
@@ -2909,62 +3253,133 @@ function pickActivity(mem) {
   const v = visit, gp = guestProf(), hp = prof();
   const roomy = place.s === "ground" && v.hi - v.lo > S * 3;
   const sleepy = energy < 45 || (hp.nap + gp.nap) > 0.5;
+  const live = !!arena && place.s === "ground";
   const opts = [
-    roomy && { act: "race", w: (hp.energy + gp.energy) * 0.8 },
-    { act: "dance", w: 1 },
-    { act: "sit", w: 1.1 },
-    { act: "gift", w: 0.7 },
-    sleepy && { act: "nap", w: 1.4 },
-    { act: "stare", w: 0.35 },
-  ].filter((o) => o && o.act !== mem.lastAct);
-  return pickW(opts).act;
+    roomy && { act: "race", w: (hp.energy + gp.energy) * 0.8 * (window.Friends.rivals(species(), v.id) ? 2 : 1) },
+    live && { act: "dance", w: 1.1 }, live && { act: "ball", w: 1.1 }, live && { act: "copy", w: 0.9 }, live && { act: "trade", w: 1.1 }, live && roomy && { act: "leap", w: 0.8 }, live && { act: "stare", w: 0.6 },
+    { act: "sit", w: 0.8 }, { act: "gift", w: 0.6 }, sleepy && { act: "nap", w: 1.4 },
+  ].filter((o) => o && o.act !== mem.act && !(mem.acts || []).includes(o.act) && !(v.did || []).includes(o.act));
+  return (pickW(opts) || {}).act || "sit";
 }
 
 const walkHost = (x, speed) => new Promise((res) => walkTo(x, res, { speed }));
 // the host's walk speed multiplier that gives roughly `px` pixels a second
 const hostMult = (px) => px / (({ chill: 34, curious: 48, explorer: 60 }[settings.roam_level] || 48) * prof().speed);
 
+// play my half of a scripted chase or trick, inside the stage
+async function playTrack(track, t0, o) {
+  const me = ++scriptN, id = species();
+  if (!arena) return false;
+  scripted = me;
+  hop = null; lift = null; setGaitRot(0);
+  const wear = sprite.state.wear, hat = sprite.state.hat;
+  window.Moves.warm(id, track.a, { wear, hat });
+  let at = null;
+  const ok = await window.Moves.play(track, "a", t0, (q) => {
+    at = q;
+    setFacing(q.d);
+    petHost.style.visibility = q.m === "gone" ? "hidden" : "";
+    if (q.m !== "gone") sprite.set({ mode: q.m, phase: q.p, eyes: q.e });
+    setGaitRot(q.r);
+    petHost.style.scale = q.q && q.q !== 1 ? `${2 - q.q} ${q.q}` : "";
+    const r = { x: q.x - S / 2, y: q.f - S };
+    lastRect = r;
+    setWin(r.x, r.y, S, S);
+  }, (q) => stageFx(q), () => scripted === me && arena && !dragging);
+  petHost.style.visibility = "";
+  petHost.style.scale = "";
+  setGaitRot(0);
+  if (scripted === me) scripted = 0;
+  sprite.set({ phase: null });
+  if (at && !dragging && place && place.s === "ground") {
+    const onDock = dock && Math.abs(at.f - feetY("dock")) < Math.abs(at.f - feetY("floor")); // (by where its feet are: a scene up on the Dock calls that its floor)
+    place = { s: "ground", x: at.x, lvl: onDock ? "dock" : "floor" };
+    lastRect = null;
+    savePlace();
+  }
+  applyMood();
+  if (!ok && arena && !dragging && !falling) layout();
+  return ok;
+}
+let scriptN = 0;
+// dust, sparks and smoke that stay where they happened while the pet runs on
+const stageFx = (q) => { if (arena) window.Fx.cue({ layer: $("#stage-fx"), over: stage, x: arena.x, y: arena.y, S, sprite: () => sprite.canvas }, q); };
+// a bit of acting on the spot: arms folded, a tip of the hat (characters only)
+let actingN = 0;
+async function actOut(name) {
+  const c = window.Acts.get(name || pick(window.Acts.IDLE[species()] || [""]));
+  if (!c || !sprite || scripted || walking || dragging || falling || jumping || napping || (place && place.s === "wall")) return false;
+  const me = ++actingN, t0 = Date.now();
+  while (me === actingN && !scripted && !walking && !dragging && !falling && !jumping && !napping) {
+    const i = Math.floor(((Date.now() - t0) / 1000) * window.Acts.FPS);
+    if (i >= c.n) break;
+    sprite.set({ mode: "k:" + c.name, phase: i, eyes: c.frames[i].e });
+    petHost.style.translate = c.frames[i].up ? `0 ${-Math.round((c.frames[i].up * S) / 64)}px` : "";
+    await sleep(50);
+  }
+  petHost.style.translate = "";
+  if (me === actingN && !scripted) { sprite.set({ phase: null }); applyMood(); }
+  return true;
+}
+// one of its own actions. big: may use the floor around it, not just the spot it's standing on
+let nextBig = 0, nextAct = 0;
+const partyFx = () => { const id = settings.celebration || "confetti"; return window.Cosmetics.partyOwned(id, progress) ? id : "confetti"; }; // (what it sets off: picked in the wardrobe)
+async function showOff({ big = true, act, party } = {}) {
+  if (!place || place.s !== "ground" || scripted || arena || visit || bubbleOpen || dragging || falling || jumping || !sprite) return false;
+  const [lo, hi] = surfaceLimits(), near = Math.max(hi - place.x, place.x - lo), room = big && !saver && near > S * 3;
+  const name = act || window.Life.next(species(), { room }); if (!name || (name !== "party" && !window.Life.ACTS[species()][name])) return false;
+  if (name !== "party" && window.Life.ACTS[species()][name][1] === "room") nextBig = performance.now() + rand(2.5, 6) * 60e3;
+  stopWalking();
+  // (it stays on the surface it's on: the floor, or the Dock)
+  const o = { scene: "life", act: name, seed: Math.floor(Math.random() * 1e9), S, lo: Math.min(lo, place.x), hi: Math.max(hi, place.x), floor: feetY(place.lvl), dock: null, id: species(), x: place.x, d: facing, party: party ? partyFx() : null };
+  const track = window.Moves.make(o);
+  await openArena(feetY(place.lvl));
+  try { await window.Moves.warm(o.id, track.a, { wear: sprite.state.wear, hat: sprite.state.hat }); if (arena && !dragging) await playTrack(track, Date.now() + 60, o); } finally { if (!visit && !dragging && !falling) await closeArena(); }
+  energy = Math.max(0, energy - 6);
+  return true;
+}
+
 async function doActivity() {
   const v = visit;
   if (v.quick) return;
+  const chosen = v.act; if (chosen) (v.did = v.did || []).push(chosen);
   const sitDown = () => { v.sitting = true; rest = "sit"; applyMood(); vEmit({ cmd: "pose", mode: "sit", facing: -v.side }); };
   const standUp = () => { v.sitting = false; rest = "front"; applyMood(); vEmit({ cmd: "pose", mode: "stand", eyes: "open", facing: -v.side }); };
 
-  // a race needs a proper stretch of floor; otherwise it turns into a dance-off
-  const mid = (place.x + v.vx) / 2;
-  const dir = v.hi - mid > mid - v.lo ? 1 : -1;
-  const room = dir > 0 ? v.hi - Math.max(place.x, v.vx) : Math.min(place.x, v.vx) - v.lo;
-  if (v.act === "race" && (place.s !== "ground" || room < S * 2.4)) v.act = "dance";
+  // a chase needs a proper stretch of floor; otherwise it turns into a dance-off
+  const onDock = place.s === "ground" && place.lvl === "dock";
+  const wide = !!(dock && dockExact), lo = wide || !dock ? area.x0 + S / 2 : v.lo, hi = wide || !dock ? area.x1 - S / 2 : v.hi;
+  if (v.act === "race" && (place.s !== "ground" || (onDock && !wide) || hi - lo < S * 4.5 || !arena)) v.act = arena && place.s === "ground" ? "dance" : "sit";
+  if (window.Together.KINDS.includes(v.act) && (!arena || place.s !== "ground")) v.act = "sit"; // (no floor to do it on)
 
   if (v.act === "race") {
-    // a real race: side by side to a finish line, and somebody actually wins
-    const dist = clamp(room - S * 0.3, S * 2, 360);
-    const finish = mid + dir * dist;
-    const hp = prof(), gp = guestProf();
-    const hostWins = Math.random() < hp.speed / (hp.speed + gp.speed);
-    const first = finish, second = finish - dir * S * 0.95;
+    // tag! Both windows work out the same chase from the same seed and play their own half of
+    // it on the same clock. Who's faster, who jumps over whom, who vanishes in a puff of smoke:
+    // it's all down to who they are (moves.js)
+    const o = { scene: "tag", seed: Math.floor(Math.random() * 1e9), S, lo, hi, floor: feetY("floor"), dock: wide ? { x: dock.x, y: dock.y, w: dock.w } : null,
+      a: { id: species(), x: place.x }, b: { id: v.id, x: v.vx }, chaser: Math.random() < 0.5 ? "a" : "b", home: { a: place.x, b: v.vx } };
+    const track = window.Moves.make(o), hostWins = track.winner === "a";
     await hostSay(window.Voice.line(species(), "race_go"), 1500);
     if (v.aborted) return;
-    const g = vWait("arrived:race", 15000);
-    vEmit({ cmd: "walk", x: hostWins ? second : first, speed: hostWins ? 150 : 205, id: "race" });
-    await Promise.all([walkHost(hostWins ? first : second, hostMult(hostWins ? 205 : 150)), g]);
+    await hideBubble(); // bubbles away, then run
+    const t0 = Date.now() + 700, g = vWait("arrived:race", track.n * 17 + 5000);
+    vEmit({ cmd: "chase", o, t0, id: "race" });
+    if (!(await playTrack(track, t0, o)) || v.aborted) return;
+    await g;
     if (v.aborted) return;
-    v.vx = hostWins ? second : first;
-    v.side = Math.sign(v.vx - place.x) || -dir;
+    v.side = Math.sign(v.vx - place.x) || v.side;
     setFacing(v.side);
     vEmit({ cmd: "pose", facing: -v.side, mode: "stand" });
-    vEmit({ cmd: "shift", x: v.side * S * 0.55 });
-    v.winner = hostWins ? "host" : "guest";
+    v.winner = hostWins ? species() : v.id;
     energy = Math.max(0, energy - 12);
     xpEvent("play");
     if (hostWins) {
-      setTempMood("celebrate", 2000); burst(6);
+      feel("win"); vEmit({ cmd: "feel", kind: "sad" });
       await hostSay(window.Voice.line(species(), "race_win"));
       await guestSay(guestLine("race_lose"));
     } else {
-      vEmit({ cmd: "squish" }); vEmit({ cmd: "particle", name: "spark", n: 4 });
+      vEmit({ cmd: "feel", kind: "win" }); feel("sad");
       await guestSay(guestLine("race_win"));
-      setTempMood("surprised", 1200);
       await hostSay(window.Voice.line(species(), "race_lose"));
     }
   } else if (v.act === "gift") {
@@ -2972,7 +3387,7 @@ async function doActivity() {
     const gift = window.Voice.gift(v.id);
     vEmit({ cmd: "particle", name: "gift" });
     await guestSay(guestLine("gift_give", { gift }));
-    setTempMood("love", 3000); hearts();
+    feel("love");
     await hostSay(window.Voice.line(species(), "gift_thanks"));
     v.gift = gift;
   } else if (v.act === "nap") {
@@ -2989,30 +3404,27 @@ async function doActivity() {
     sitDown();
     await sleep(900);
     await watchTogetherLine();
-    for (let i = 0; i < 3 && !v.aborted; i++) { particle("heart", 0); vEmit({ cmd: "particle", name: "heart" }); await sleep(1300); }
+    await sleep(rand(2500, 5000));
+    if (!v.aborted) await tell(window.Talks.chat(species(), v.id).lines);
     standUp();
-  } else if (v.act === "dance" || v.act === "race") {
-    setTempMood("music", 6500);
-    vEmit({ cmd: "pose", mood: "music", eyes: "happy" });
-    const fx = pick(["note", "spark"]);
-    for (let i = 0; i < 5 && !v.aborted; i++) {
-      vEmit({ cmd: "particle", name: fx });
-      if (i % 2) { hopOnce(); vEmit({ cmd: "squish" }); }
-      await sleep(1250);
-    }
-    vEmit({ cmd: "pose", mood: null, eyes: "open" });
-    setTempMood("celebrate", 1500);
-    vEmit({ cmd: "squish" });
-    await sleep(900);
-  } else if (v.act === "stare") {
-    // both turn and look right at you
-    rest = "front"; applyMood();
-    vEmit({ cmd: "pose", mode: "front" });
-    await sleep(2200);
-    if (!v.aborted) await guestSay("…");
-    if (!v.aborted) await hostSay("…hi.");
-    await sleep(600);
+  } else if (window.Together.KINDS.includes(v.act)) {
+    // dancing, keepy-uppy, leapfrog…: one scene both windows play their half of (together.js)
+    const L = window.Together.LINES[v.act], hostGoes = Math.random() < 0.5, last = visitLines(L.end);
+    await (hostGoes ? hostSay(visitLines(L.go)) : guestSay(asGuest(visitLines(L.go))));
+    if (v.aborted) return;
+    const res = await together({ scene: "together", kind: v.act, acts: v.act === "trade" ? { a: window.Life.next(species(), { room: false }), b: window.Life.next(v.id, { room: false }) } : null });
+    if (!res || v.aborted) return;
+    energy = Math.max(0, energy - 6);
+    const w = res.winner; // (the one who lost gets the excuse, now and then the winner gloats)
+    await ((w ? w === "b" : hostGoes) ? hostSay(last) : guestSay(asGuest(last)));
   }
+}
+// what a line was last time: the ones said lately sit out
+function visitLines(list) {
+  let m = []; try { m = JSON.parse(localStorage.getItem("dp-said2") || "[]"); } catch {}
+  const t = pick(list.filter((x) => !m.includes(x)).length ? list.filter((x) => !m.includes(x)) : list);
+  try { localStorage.setItem("dp-said2", JSON.stringify([...m, t].slice(-14))); } catch {}
+  return t;
 }
 
 async function leave() {
@@ -3020,38 +3432,33 @@ async function leave() {
   if (!v) return;
   v.sitting = false;
   if (v.aborted === "hidden") { rest = "front"; return; } // gone already (full-screen app): no goodbyes
-  if (v.aborted && v.aborted !== "drag") await guestSay(guestLine("v_busy"), 2200);
+  if (v.aborted && v.aborted !== "drag") { // (you got busy: a word on the way out, unless you're in a call)
+    if (!inCall() && v.greeted) { if (bubbleOpen && currentView === "msg") closeBubbleQuiet(); vEmit({ cmd: "say", text: guestLine("v_busy"), who: v.name, ms: 2000 }); await sleep(2100); }
+  }
   else if (v.quick) await hostSay(hostLine("v_bye_short"));
   else if (!v.aborted) {
     const r = Math.random();
-    if (r < 0.45) { await hostSay(hostLine("v_bye")); await beat(); await guestSay(guestLine("v_bye_back")); }
-    else if (r < 0.7) { await guestSay(asGuest(pick(["Okay, I should go!", "Gotta run!", "Oh, look at the time. Bye!", "Alright, I'm off."]))); hopOnce(); particle("heart", 100); }
+    if (r < 0.6) await tell(window.Friends.bye(species(), v.id).map(([w, t]) => [w, t.replaceAll("{other}", w === "h" ? v.name : settings.pet_name)]));
+    else if (r < 0.7) { await guestSay(asGuest(pick(["Okay, I should go!", "Gotta run!", "Oh, look at the time. Bye!", "Alright, I'm off."]))); feel("small"); }
     else if (r < 0.85) { await guestSay(guestLine("v_bye_back")); await beat(); await hostSay(hostLine("v_bye_short")); }
-    else { vEmit({ cmd: "particle", name: "heart" }); hopOnce(); await sleep(rand(700, 1200)); } // just a wave
+    else { vEmit({ cmd: "feel", kind: "small" }); feel("small"); await sleep(rand(900, 1300)); } // just a wave
   }
   vEmit({ cmd: "hush" });
   if (!v.aborted) { rest = "front"; setTempMood("happy", 2500); }
   if (v.arrive === "walk" && v.aborted !== "drag") {
+    const o = { scene: "exit", seed: Math.floor(Math.random() * 1e9), S, lo: v.lo, hi: v.hi, floor: v.feet, b: { id: v.id, x: v.vx }, to: v.startX, home: { a: place && place.s === "ground" ? place.x : v.hx, b: v.vx } };
     const out = vWait("arrived:out", 25000);
-    vEmit({ cmd: "walk", x: v.startX, speed: 125 * guestProf().speed, id: "out" });
+    vEmit({ cmd: "chase", o, t0: Date.now() + 250, id: "out" });
     await out;
   } else {
     const gone = vWait("gone", 4000);
     vEmit({ cmd: "poof" });
     await gone;
   }
-  // remember the friendship (and what happened, for next time)
-  const f = friendsMem(), m = f[v.id] || {};
-  f[v.id] = {
-    ...m,
-    visits: (m.visits || 0) + 1, last: Date.now(),
-    lastAct: v.quick ? m.lastAct : v.act || m.lastAct,
-    lastWinner: v.winner || (v.act === "race" ? null : m.lastWinner),
-    wins: (m.wins || 0) + (v.winner === "host" ? 1 : 0), losses: (m.losses || 0) + (v.winner === "guest" ? 1 : 0),
-    gift: v.gift || m.gift, lastBit: v.bit != null ? v.bit : m.lastBit,
-  };
-  saveFriends(f);
+  // both of them remember this (and what happened, for next time)
+  if (v.greeted) window.Friends.remember(v.me, v.id, { quick: v.quick, act: v.act || v.act0, winner: v.winner, gift: v.gift, giftFrom: v.id, bit: v.bit, long: v.long, acts: v.did });
   if (!v.aborted || v.aborted === "busy") xpEvent("visit");
+  setTimeout(() => happened("left", 20e3), 2500);
 }
 
 // Is something full-screen on the pet's display right now (a movie, a game, a
@@ -3077,16 +3484,101 @@ async function checkFullscreen() {
 }
 setInterval(checkFullscreen, 3000);
 if (!DEMO) listen("debug-visit", () => { visitAborted = false; startVisit(true); });
+// (debug runs only: lets the UI be checked screen by screen)
+if (!DEMO) listen("debug-cmd", (e) => {
+  const c = e.payload;
+  if (c === "menu") wrap.dispatchEvent(new MouseEvent("contextmenu"));
+  else if (c === "recap") showRecap(1);
+  else if (c === "week") showRecap(7);
+  else if (c === "story") showStory();
+  else if (c === "copycard" || c === "savecard") { const b = bubbleActions.querySelectorAll("button")[c === "copycard" ? 0 : 1]; b && b.click(); }
+  else if (c === "backup" || c === "restore") invoke(c === "backup" ? "backup_now" : "backup_restore").then((n) => invoke("backup_status").then((b) => invoke("debug_log", { text: "STORY " + c + " " + n + " " + JSON.stringify(b) + " name=" + settings.pet_name })), (e) => invoke("debug_log", { text: "STORY " + c + " failed " + e }));
+  else if (c.startsWith("bring")) bringStory(c === "bring" ? undefined : c.slice(6)).then(() => invoke("debug_log", { text: "STORY view=" + currentView + " open=" + bubbleOpen + " due=" + window.Story.due(new Date()) }));
+  else if (c === "export") demoHandlers.__export && demoHandlers.__export();
+  else if (c === "badge") { notices.push({ kind: "achievement", title: "Ten and counting", desc: "Finish 10 songs, videos or images", icon: "", pet: "" }); noticeBusy = false; settings.notices = "always"; pumpNotices(); }
+  else if (c === "say") say("Hey! Just checking in. That mix is sounding good.");
+  else if (c === "hide") hideBubble();
+  else if (c.startsWith("why ")) { lastEvent = 0; delete lastWhy[c.slice(4)]; happened(c.slice(4)); }
+  else if (c.startsWith("pose ")) window.__TAURI__.event.emit("play-move", { pose: c.slice(5) });
+  else if (c.startsWith("move ")) window.__TAURI__.event.emit("play-move", { act: c.slice(5) }); // (the way Settings asks)
+  else if (c.startsWith("feel ")) feel(c.slice(5)).then((r) => invoke("debug_log", { text: `feel ${c.slice(5)} ${r}` }));
+  else if (c.startsWith("game")) { const g = c.split(" ")[1]; g ? window.Games.open(g, gameCtx()) : window.Games.home(gameCtx()); }
+  else if (c.startsWith("trick")) { const n = c.split(" ")[1]; if (n) showOff({ act: n }).then((r) => invoke("debug_log", { text: `trick ${n}: ${r}` }), (e) => invoke("debug_log", { text: `trick ${n} failed: ${e && e.stack}` })); else showOff(); }
+  else if (c === "probe") (async () => { // (is this window being drawn, and how fast do its timers run?)
+    const t = performance.now(); for (let i = 0; i < 5; i++) await sleep(0); const z = performance.now() - t, fr = await Promise.race([new Promise((r) => requestAnimationFrame(() => r("yes"))), sleep(1500).then(() => "no")]);
+    invoke("debug_log", { text: `probe hidden=${document.hidden} five timers=${Math.round(z)}ms frames=${fr} sized=${!!onSized} real=${JSON.stringify(realWin)}` }); })();
+  else if (c === "act") actOut();
+  else if (c.startsWith("walk ")) { stopWalking(); hideBubble(); clearTimeout(behaveTimer); const r = range(); const log = (t) => invoke("debug_log", { text: `walk ${t} x=${place.x} ${JSON.stringify(r)} walking=${walking}` });
+    try { walkTo(clamp(place.x + +c.slice(5), r.min, r.max), () => { log("done"); scheduleBehavior(); }); log("start"); setTimeout(() => log("half a second in"), 500); } catch (e) { log(String(e)); } }
+  else if (c === "nocover") window.Cover = { during: (o, change) => change(), drop() {} }; // (to see what the cover hides)
+  else if (c.startsWith("be ")) { settings.species = c.slice(3); sprite.set({ species: c.slice(3) }); applyMood(); }
+  else if (c === "state") invoke("debug_log", { text: JSON.stringify({ place, scripted, arena, visit: !!visit, bubbleOpen, dragging, falling, jumping, walking, napping, ducked, state: activity.state, sp: species(), why: pending && pending.why, posing, stand: standing(), mode: sprite && sprite.state.mode, op: getComputedStyle(root).opacity, win: winState, real: realWin, view: currentView, area, dock }) }).catch(() => {});
+  else if (c === "quiet") { hideBubble(); window.__loud = window.__loud || showBubble; showBubble = async () => {}; } // (no bubbles while recording)
+  else if (c.startsWith("clicks ")) { (async () => { for (const ms of c.slice(7).split(",")) { onPetClick(); lastPetClick -= window.__raw ? 1e4 : 0; await sleep(+ms); } })(); }
+  else if (c === "awake") { window.__awake = true; activity.state = "awake"; applyMood(); }
+  else if (c === "bye") { if (visit) visit.aborted = "busy"; }
+  else if (c === "raw") window.__raw = true; // (every click counts, to be mean to it) // (click it, wait, click it again…)
+  else if (c === "loud") { if (window.__loud) showBubble = window.__loud; }
+  else if (c.startsWith("at ")) { stopWalking(); rest = "front"; clearTimeout(behaveTimer); place = groundAt(area.x0 + (area.x1 - area.x0) * c.slice(3)); applyMood(); layout(); }
+  else if (c === "chase") { if (visit) { visit.act = "race"; doActivity(); } }
+  else if (c === "settings") invoke("open_settings");
+  else if (c.startsWith("beat ")) runBeat(c.slice(5)).then(() => invoke("debug_log", { text: c + " ok" }), (e) => invoke("debug_log", { text: c + " failed: " + (e && e.stack) }));
+  else if (c.startsWith("together ")) { if (visit) { visit.act = c.slice(9); doActivity().then(() => invoke("debug_log", { text: c + " ok" }), (e) => invoke("debug_log", { text: c + " failed: " + (e && e.stack) })); } }
+  else if (c.startsWith("pick ")) (async () => { for (const id of c.slice(5).split(",")) { switchPet(id); await sleep(260); } })(); // (one pet after another, faster than the smoke clears)
+  else if (c === "invite2") { startVisit(true).then((ok) => invoke("debug_log", { text: "invite A " + ok })); setTimeout(() => startVisit(true).then((ok) => invoke("debug_log", { text: "invite B " + ok })), 30); }
+  else if (c.startsWith("monkey ")) monkey(+c.slice(7));
+  else if (c.startsWith("size ")) invoke("save_settings", { settings: { ...settings, size: c.slice(5) } });
+  else if (c.startsWith("tray ")) window.__TAURI__.event.emit("tray", c.slice(5));
+  else if (c.startsWith("lift ")) (async () => { // (picked up, carried this far, put down)
+    const [dx, dy] = c.slice(5).split(",").map(Number); stopWalking(); scripted = 0; leaveArena(); if (bubbleOpen) { closeBubbleQuiet(); await layout(); }
+    dragging = true; const r = petRect(); programmaticUntil = performance.now() + 5000; carrying = true;
+    for (let i = 1; i <= 30; i++) { await setWin(r.x + (dx * i) / 30, r.y + (dy * i) / 30, S, S); await sleep(16); }
+    carrying = false; await onDropped(false); })();
+  else if (c === "how") invoke("debug_log", { text: "HOW " + JSON.stringify({ sp: sprite.state.species, want: settings.species, name: settings.pet_name, S, visit: visit ? visit.id + ":" + visit.aborted : null, arena: !!arena, place, hidden: hiddenUntil ? "yes" : "no", win: winState, bubble: bubbleOpen ? bubbleBody.textContent.slice(0, 60) : "", v: visit && Math.round(visit.vx) }) });
+});
+// (debug runs only: everything at once, too fast, in any order. Then it has to end up as a normal pet)
+async function monkey(secs) {
+  window.__monkey = true;
+  const log = (t) => invoke("debug_log", { text: "MONKEY " + t }).catch(() => {}), done = [], end = Date.now() + secs * 1000, ids = Object.keys(window.PETS);
+  window.addEventListener("error", (e) => log("error " + e.message + " @" + e.lineno + " after " + done.slice(-6).join(", ")));
+  window.addEventListener("unhandledrejection", (e) => log("rejection " + ((e.reason && e.reason.stack) || e.reason) + " after " + done.slice(-6).join(", ")));
+  const acts = {
+    pick: () => switchPet(pick(ids)), size: () => invoke("save_settings", { settings: { ...settings, size: pick(["s", "m", "l"]) } }), visit: () => { visitAborted = false; startVisit(true); }, menu: () => wrap.dispatchEvent(new MouseEvent("contextmenu")),
+    click: () => onPetClick(), clicks: async () => { for (let i = 0; i < 4; i++) { onPetClick(); await sleep(90); } }, say: () => say("Testing, testing."), hide: () => hideBubble(), show: () => showOff(), game: () => window.Games.open(pick(Object.keys(window.Games.LIST)), gameCtx()), games: () => window.Games.home(gameCtx()),
+    export: () => demoHandlers.__export(), tray: () => window.__TAURI__.event.emit("tray", "toggle"), today: () => showRecap(1), week: () => showRecap(7), feel: () => feel(pick(["win", "sad", "love", "small"])), focus: () => (focusEnd ? endFocus(false) : startFocus()), walk: () => { const r = range(); if (!scripted && !visit && place && place.s === "ground") walkTo(rand(r.min, r.max), () => scheduleBehavior()); },
+    lift: async () => { if (dragging || carrying || !place) return; stopWalking(); scripted = 0; leaveArena(); if (bubbleOpen) { closeBubbleQuiet(); await layout(); } dragging = true; const r = petRect(), dx = rand(-300, 300), dy = -rand(20, 400); programmaticUntil = performance.now() + 5000; carrying = true; for (let i = 1; i <= 14; i++) { await setWin(r.x + (dx * i) / 14, r.y + (dy * i) / 14, S, S); await sleep(16); } carrying = false; await onDropped(false); },
+  };
+  while (Date.now() < end) { const k = pick(Object.keys(acts)); done.push(k); try { const r = acts[k](); if (r && r.catch) r.catch((e) => log(k + " failed: " + ((e && e.stack) || e))); } catch (e) { log(k + " threw: " + ((e && e.stack) || e)); } await sleep(pick([20, 60, 150, 400, 900, 1600])); }
+  log("done " + done.length + " things, last: " + done.slice(-10).join(", "));
+  if (focusEnd) endFocus(false); if (hiddenUntil) await showAgain(); if (visit) visit.aborted = "busy";
+  for (let i = 0; i < 24 && (visit || arena || scripted || falling || jumping || dragging || walking); i++) await sleep(500); // (time to finish what it was doing)
+  await hideBubble(); await sleep(900);
+  let first = "";
+  for (let go = 0; go < 3; go++) {
+  const r = petRect(), host = petHost.getBoundingClientRect(), bad = [];
+  for (const [k, v] of Object.entries({ visit, arena, scripted, falling, jumping, dragging, carrying, swapping, hiddenUntil, ducked, bubbleOpen })) if (v) bad.push(k + "=" + (typeof v === "object" ? "set" : v));
+  if (sprite.state.species !== window.PixelPet.resolve(settings.species)) bad.push("wrong pet: " + sprite.state.species + " not " + settings.species);
+  if (S !== SIZES[settings.size]) bad.push("wrong size"); if (petHost.style.visibility === "hidden") bad.push("pet invisible"); if (+getComputedStyle(root).opacity < 1 || +getComputedStyle(wrap).opacity < 1) bad.push("pet see-through");
+  if (Math.abs(host.width - S) > 2) bad.push("drawn " + host.width + " wide, not " + S); if (petHost.style.scale || petHost.style.translate) bad.push("left squashed or lifted: " + petHost.style.scale + " " + petHost.style.translate);
+  if (Math.abs(winState.x + petOff.x - r.x) > 3 || Math.abs(winState.y + petOff.y - r.y) > 3) bad.push("window not at the pet " + JSON.stringify([winState, petOff, r]));
+  if (r.x < area.x0 - S / 2 || r.x > area.x1 - S / 2 || r.y > area.y1 + 4) bad.push("off the screen " + JSON.stringify(r)); if (document.querySelectorAll(".poof").length) bad.push("smoke left behind");
+  if (!bad.length) return log("OK" + (first ? " (a moment ago: " + first + ")" : ""));
+  first = bad.join(" | "); if (go === 2) return log("BROKEN " + first + (arena ? " opened by " + arena.by : ""));
+  await sleep(4000); if (bubbleOpen) await hideBubble(); await sleep(400);
+  }
+}
 // friends drop by on their own every so often (not while you're deep in work)
 let nextVisitAt = Date.now() + rand(6, 12) * 60e3;
 setInterval(() => {
   const mode = settings.visitors || "sometimes";
   if (DEMO || mode === "off" || visit || Date.now() < nextVisitAt) return;
-  if (activity.state !== "awake" || working() || inCall() || bubbleOpen || walking || playing || napping || dragging) return;
-  if (fullscreenHere) return; // a movie / game filling the pet's screen: no drop-ins
-  if (saver) return; // on battery: friends stay home
-  nextVisitAt = Date.now() + (mode === "often" ? rand(12, 25) : rand(40, 90)) * 60e3;
-  startVisit(false);
+  // never while you're working, in a call, or watching something fullscreen
+  if (activity.state !== "awake" || working() || inCall() || bubbleOpen || napping || dragging || falling || jumping) return;
+  if (fullscreenHere) return;
+  // (on battery friends still come by, just less often; a walking pet stops to say hi)
+  nextVisitAt = Date.now() + (mode === "often" ? rand(12, 25) : rand(35, 70)) * (saver ? 1.6 : 1) * 60e3;
+  if (walking) stopWalking();
+  startVisit(false).then((ok) => { if (!ok) nextVisitAt = Date.now() + rand(3, 6) * 60e3; }); // (couldn't right now: try again soon)
 }, 30e3);
 
 // ================================================================== focus timer
@@ -3120,12 +3612,12 @@ function endFocus(done) {
   focusLabel.textContent = "";
   applyMood();
   if (!done) return;
-  setTempMood("celebrate", 2600);
-  burst();
+  setTempMood("happy", 2600);
+  feel("win");
   xpEvent("focus");
   currentView = "msg";
-  showBubble(`<div class="title"><span>⏱ Focus done!</span></div><div class="msg">Nice work. Stand up, stretch, drink some water 🎉</div>`,
-    [{ label: "Again", run: () => { hideBubble(); startFocus(focusLen()); } }, { label: "✕", cls: "x", run: hideBubble }], 20000);
+  showBubble(`<div class="title"><span>Focus done!</span></div><div class="msg">Nice work. Stand up, stretch, drink some water.</div>`,
+    [{ label: "Again", run: () => { hideBubble(); startFocus(focusLen()); } }, { icon: "m-x", aria: "Close", cls: "x", run: hideBubble }], 20000);
 }
 
 // ================================================================== menu-bar icon = your pet
@@ -3134,13 +3626,13 @@ function updateTrayIcon() {
   if (DEMO) return;
   try {
     const src = window.PixelPet.render(window.PixelPet.resolve(settings.species), { mode: "front", phase: 1, tail: 0, eyes: "open" });
-    const d = src.getContext("2d").getImageData(0, 0, 32, 32).data;
+    const n = src.width, q = n / 32, d = src.getContext("2d").getImageData(0, 0, n, n).data; // (64 for the people)
     // Just the head, ears included: the top FACE.h rows of the sprite, middle columns
     // only (so tails and paws stay out). A whole body is too small to read up there.
-    let top = 32;
-    for (let i = 0; i < 32 * 32 && top === 32; i++) if (d[i * 4 + 3] > 0) top = Math.floor(i / 32);
-    let x0 = 32, y0 = 32, x1 = -1, y1 = -1;
-    for (let y = top; y < Math.min(32, top + FACE.h); y++) for (let x = FACE.x0; x < FACE.x1; x++) if (d[(y * 32 + x) * 4 + 3] > 0) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+    let top = n;
+    for (let i = 0; i < n * n && top === n; i++) if (d[i * 4 + 3] > 0) top = Math.floor(i / n);
+    let x0 = n, y0 = n, x1 = -1, y1 = -1;
+    for (let y = top; y < Math.min(n, top + FACE.h * q); y++) for (let x = FACE.x0 * q; x < FACE.x1 * q; x++) if (d[(y * n + x) * 4 + 3] > 0) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
     if (x1 < 0) return;
     // Every pet gets the same square box (macOS shows it 18pt tall), fitted by its
     // biggest side, so a wide frog face and tall bunny ears look equally big.
@@ -3163,12 +3655,14 @@ function updateTrayIcon() {
 // The old pet crouches, a puff of pixel smoke covers it, and the new pet pops out
 // of the cloud, lands, looks at you and introduces itself.
 const POOF = window.PixelPet.poofFrames();
-let swapping = false;
-async function poofSwap(species) {
-  if (swapping) { sprite.set({ species }); return; }
+let swapping = false, swapTo = "";
+async function poofSwap(to) {
+  swapTo = to; // (changed your mind while the smoke is up? the newest pick is the one that steps out)
+  if (swapping) return;
   swapping = true;
   stopWalking();
   if (napping) wake();
+  if (bubbleOpen && currentView === "msg") { closeBubbleQuiet(); layout(); } // (the new pet doesn't finish the old one's sentence)
   const cv = document.createElement("canvas");
   cv.width = cv.height = 32;
   cv.className = "poof";
@@ -3178,6 +3672,7 @@ async function poofSwap(species) {
   sprite.set({ mode: "sit", eyes: "closed" });          // old pet crouches…
   await sleep(140);
   for (let i = 0; i < 3; i++) { show(i); await sleep(70); }  // …poof!
+  const species = swapTo;
   sprite.set({ species, mode: "front", eyes: "surprised" }); // swap behind the smoke
   for (let i = 3; i < POOF.length; i++) { show(i); await sleep(80); }
   cv.remove();
@@ -3186,7 +3681,8 @@ async function poofSwap(species) {
   rest = "front";
   setTempMood("happy", 2500);
   swapping = false;
-  setTimeout(() => { if (!bubbleOpen) say(window.Voice.line(species, "intro", { name: settings.pet_name })); }, 450);
+  if (swapTo !== species) return poofSwap(swapTo);
+  setTimeout(() => { if (!bubbleOpen && !swapping && sprite.state.species === species) say(window.Voice.line(species, "intro", { name: settings.pet_name })); }, 450);
   scheduleBehavior(6000);
 }
 
@@ -3198,10 +3694,10 @@ const seasonalHat = () => (settings.seasonal !== false ? window.Cosmetics.season
 let lookTimer = null;
 function applyLook() {
   if (!sprite) return;
-  const hat = window.Cosmetics.wear(settings, activity.state === "awake" ? activity.category : "");
-  if (sprite.state.hat !== hat) {
-    const had = sprite.state.hat;
-    sprite.set({ hat });
+  const wear = window.Cosmetics.wear(settings, activity.state === "awake" ? activity.category : "", species());
+  if (sprite.state.wear !== wear) {
+    const had = sprite.state.wear;
+    sprite.set({ wear, hat: "" });
     if (had !== undefined && !swapping) squish();
     clearTimeout(lookTimer);
     lookTimer = setTimeout(updateTrayIcon, 300);
@@ -3244,10 +3740,16 @@ async function applySettings(first = false) {
   S = SIZES[settings.size] || SIZES.m;
   applyTheme();
   const species = window.PixelPet.resolve(settings.species);
+  // another pet or size in the middle of a visit or a move: that ends first
+  if (!first && sprite && (visit || arena || scripted) && (prevS !== S || sprite.state.species !== species)) {
+    sendFriendHome(); leaveArena(); scripted = 0;
+    await sleep(80);
+  }
   if (!sprite) {
     sprite = window.PixelPet.create(petHost, species);
+    sprite.set({ flip: facing < 0 });
     updateTrayIcon();
-  } else if (sprite.state.species !== species) {
+  } else if (swapping || sprite.state.species !== species) {
     if (first) sprite.set({ species });
     else await poofSwap(species);
     updateTrayIcon();
@@ -3279,11 +3781,12 @@ listen("activity", (e) => {
   if (DEEP.includes(activity.category) || DEEP.includes(e.payload.category)) lastDeepAt = Date.now();
   const prevAct = activity;
   activity = e.payload;
+  if (window.__awake) activity.state = "awake"; // (test copy only)
   if (activity.state === "sleepy" && was !== "sleepy") beforeAway = prevAct.project || "";
   noticeScreen(prevAct, activity);
   if (activity.state === "sleepy") { stopWalking(); if (visit) visit.aborted = "away"; }
   if (was === "sleepy" && activity.state !== "sleepy") {
-    rest = "stand";
+    rest = "stand"; stillSince = Date.now(); happened("back", 40e3);
     // you're back: come say hi
     if (settings.roam && settings.follow_mouse && place && place.s === "ground" && prof().social > 0.2) setTimeout(async () => {
       const c = await cursorLogical();
@@ -3308,7 +3811,7 @@ listen("say", (e) => {
   const p = e.payload;
   // the first thing you see in the morning is a hello, not "welcome back"
   if (p.kind === "back" && !doneToday("hello")) { if (canSpeak("high")) sayHello(); return; }
-  if (visit) return; // busy hanging out with a friend
+  if (visit || scripted) return; // busy hanging out with a friend
   if (p.kind && p.kind.startsWith("project") && !realProject(p.project)) return;
   if (p.kind && p.kind.startsWith("project") && Date.now() - lastSpoke < 45e3) return; // just said something
   if (bubbleOpen && currentView !== "msg") return;
@@ -3351,7 +3854,19 @@ function finishedSummary(events) {
   const parts = [...n(songs, "song"), ...n(videos, "video"), ...n(images, "image"), ...n(other, "thing")];
   return parts.length ? parts.join(", ") + " finished" : "";
 }
-listen("export", (e) => {
+demoHandlers.__export = () => onExport({ payload: { kind: "audio", label: "Finished a song in Ableton", app: "Ableton", name: "TRASH V5.wav", size: "49 MB", path: "", seconds: 38, extra: "" } });
+listen("export", (e) => { finishedQ.push({ e, t: Date.now() }); nextFinished(); });
+// (never over a game, a recap, a call or a friend's visit: it waits for a good moment, up to 10 minutes)
+const finishedQ = []; let finishedTimer = null;
+function nextFinished() {
+  clearTimeout(finishedTimer);
+  while (finishedQ.length && Date.now() - finishedQ[0].t > 10 * 60e3) finishedQ.shift();
+  if (!finishedQ.length) return;
+  const busy = hiddenUntil || ducked || dragging || falling || jumping || visit || scripted || swapping || inCall() || (bubbleOpen && currentView !== "msg");
+  if (!busy) onExport(finishedQ.shift().e);
+  if (finishedQ.length) finishedTimer = setTimeout(nextFinished, busy ? 2000 : 9500);
+}
+function onExport(e) {
   if (settings.celebrate_exports === false || ducked) return;
   const x = e.payload;
   const title = niceTitle(x.name), what = whatIsIt(x.kind, x.name);
@@ -3364,26 +3879,32 @@ listen("export", (e) => {
   const count = m.finished.length;
   const key = again ? "done_again" : [3, 5, 10].includes(count) ? "done_many" : x.kind === "audio" ? "done_audio" : x.kind === "video" ? "done_video" : "done_image";
   const line = window.Voice.line(species(), key, { title, what, n: count, app: x.app || "" });
-  const took = x.seconds > 20 ? ` · took ${x.seconds < 60 ? x.seconds + "s" : fmt(x.seconds)}` : "";
-  setTempMood("celebrate", 2600);
-  burst();
+  const kicker = esc(x.app ? `Finished in ${x.app}` : "Finished");
+  const fileIcon = x.kind === "audio" ? "f-audio" : x.kind === "video" ? "f-video" : "f-image";
+  const fileColor = x.kind === "audio" ? "#8a6cf0" : x.kind === "video" ? "#f0643f" : "#3fa2e0";
+  setTempMood("happy", 2600);
+  feel("win");
   currentView = "msg";
   lastSpoke = Date.now();
   showBubble(
-    `<div class="msg">${esc(line)}</div>
-     <div class="meta file">${esc(x.name)} · ${esc(x.size)}${esc(took)}</div>`,
+    `${kicker ? `<div class="kicker">${kicker}</div>` : ""}
+     <div class="donetitle">${esc(title)}</div>
+     <div class="msg" style="margin-top:6px">${esc(line)}</div>
+     <div class="filechip">${iconHtml(fileIcon, fileColor)}<span class="fn">${esc(x.name)}</span><span class="sz">${esc(x.size)}</span></div>`,
     [
-      { icon: "folder", label: "Show file", cls: "primary", run: () => { invoke("reveal_file", { path: x.path }); hideBubble(); } },
-      { label: "✕", cls: "x", run: hideBubble },
+      { icon: "m-folder", label: "Show file", cls: "primary", run: () => { showFile(x.path); hideBubble(); } },
+      { icon: "m-x", aria: "Close", cls: "x", run: hideBubble },
     ],
-    9000,
-    { compact: true }
+    9000
   );
-});
-listen("tray", (e) => {
+  happened("finished", 90e3); // (once the note has closed: the real celebration)
+}
+listen("tray", async (e) => {
+  if (e.payload === "toggle") return hiddenUntil ? showAgain() : hideForAWhile(Infinity);
+  if (hiddenUntil) await showAgain();
   if (e.payload === "today") showRecap(1);
   else if (e.payload === "week") showRecap(7);
-  else if (e.payload === "ai") showAi(1);
+  else if (e.payload === "focus") { if (focusEnd) { endFocus(false); say("Focus stopped."); } else startFocus(focusLen()); }
 });
 listen("settings-changed", (e) => {
   settings = { ...settings, ...e.payload };
@@ -3392,12 +3913,13 @@ listen("settings-changed", (e) => {
 
 // re-check the screen now and then (Dock changed, apps opened/closed, display unplugged...)
 setInterval(async () => {
-  if (walking || dragging || falling || jumping) return;
+  if (walking || dragging || falling || jumping || scripted) return;
   const before = JSON.stringify([area, dock]);
   await refreshMonitor();
   const r0 = place && petRect();
   if (r0 && !visit && !onThisScreen(r0.x + S / 2, r0.y + S / 2)) return moveHome(); // display unplugged / picked another
-  if (JSON.stringify([area, dock]) !== before && place && place.s === "ground") { clampPlace(); layout(); }
+  if (walking || dragging || falling || jumping || scripted) return; // (set off while macOS was answering)
+  if (JSON.stringify([area, dock]) !== before && place && place.s === "ground" || misplaced()) { clampPlace(); layout(); }
 }, 15000);
 
 // ================================================================== start
@@ -3409,8 +3931,7 @@ setInterval(async () => {
     const pool = Object.keys(window.PETS).filter((id) => petUnlocked(id) && id !== window.PixelPet.resolve(settings.species));
     if (pool.length) {
       const id = pick(pool);
-      const next = { ...settings, species: id };
-      if (!settings.pet_name || defaultNames().includes(settings.pet_name)) next.pet_name = window.PETS[id].name;
+      const next = { ...settings, ...window.Cosmetics.bringOut(settings, id) };
       settings = next;
       invoke("save_settings", { settings: next }).catch(() => {});
     }
@@ -3427,7 +3948,7 @@ setInterval(async () => {
   clampPlace();
   setFacing(1);
   await layout();
-  if (win && !ducked) { try { await win.show(); } catch {} }
+  if (win && !ducked && !hiddenUntil) { try { await win.show(); } catch {} }
   setTimeout(() => {
     let met = false;
     try { met = !!localStorage.getItem("dp-met"); localStorage.setItem("dp-met", "1"); } catch {}
@@ -3468,16 +3989,12 @@ async function duckTick() {
   if (why && !ducked) {
     ducked = true;
     if (bubbleOpen) closeBubbleQuiet();
-    if (visit && visit.aborted !== "hidden") { visit.aborted = "hidden"; vWaiters.forEach((r) => r(null)); vWaiters.clear(); invoke("visitor_close").catch(() => {}); }
+    sendFriendHome();
     stopWalking();
     try { await win.hide(); } catch {}
   } else if (!why && ducked) {
     ducked = false;
-    if (dragging || falling) return;
-    try { await win.show(); } catch {}
-    wrap.classList.remove("popin"); void wrap.offsetWidth; wrap.classList.add("popin");
-    setTimeout(() => wrap.classList.remove("popin"), 500);
-    scheduleBehavior(4000);
+    if (!hiddenUntil) await showAgain();
   }
 }
 setInterval(duckTick, 2000);
@@ -3514,7 +4031,7 @@ async function askScreenAccess(force = false) {
     [
       { label: "Allow", cls: "primary", run: () => { hideBubble(); invoke("request_screen_permission"); waitForScreenAccess(); } },
       { label: "Not now", run: () => { remember({ until: Date.now() + 3 * 86400e3 }); hideBubble(); } },
-      { label: "Don't ask again", run: () => { remember({ never: true }); hideBubble(); say("Okay! It's in Settings → Tracking if you change your mind."); } },
+      { label: "Never", run: () => { remember({ never: true }); hideBubble(); say("Okay! It's in Settings → Tracking if you change your mind."); } },
     ],
     45000
   );
@@ -3526,15 +4043,15 @@ function waitForScreenAccess() {
   const t0 = Date.now();
   let offered = false;
   setTimeout(() => {
-    if (!bubbleOpen) say("Turn on the switch next to Desk Pet, then I'll restart myself. 👍", 9000);
+    if (!bubbleOpen) say("Turn on the switch next to Desk Pet, then I'll restart myself.", 9000);
   }, 1500);
   permWatch = setInterval(async () => {
     let ok = null;
     try { ok = await invoke("screen_permission"); } catch {}
     if (ok) {
       clearInterval(permWatch);
-      setTempMood("celebrate", 2500);
-      burst();
+      setTempMood("happy", 2500);
+      feel("win");
       say("Got it, thank you! Restarting so it kicks in…", 2600);
       setTimeout(() => invoke("restart_app"), 2800);
       return;
@@ -3544,7 +4061,7 @@ function waitForScreenAccess() {
       offered = true;
       currentView = "msg";
       showBubble(`<div class="msg">Switched it on? I need a quick restart to see it.</div>`,
-        [{ label: "Restart me", cls: "primary", run: () => invoke("restart_app") }, { label: "✕", cls: "x", run: hideBubble }], 60000, { compact: true });
+        [{ label: "Restart me", cls: "primary", run: () => invoke("restart_app") }, { icon: "m-x", aria: "Close", cls: "x", run: hideBubble }], 60000, { compact: true });
     }
     if (Date.now() - t0 > 5 * 60e3) clearInterval(permWatch);
   }, 1500);
@@ -3555,7 +4072,7 @@ listen("ask-screen-access", () => askScreenAccess(true));
 // ================================================================== demo mode (plain browser)
 function demoInvoke(cmd, args) {
   if (cmd === "get_settings") return Promise.resolve(window.DEMO_SETTINGS || {});
-  if (cmd === "get_progress") return Promise.resolve({ level: 3, xp: 400, into: 70, need: 240, streak: 4, best_streak: 4, achievements: [], pets: [{ id: "corgi", unlocked: true, how: "" }] });
+  if (cmd === "get_progress") return Promise.resolve({ level: 3, xp: 400, into: 70, need: 240, streak: 4, best_streak: 4, achievements: [{ id: "export_10", name: "Ten and counting", desc: "Finish 10 songs, videos or images", tier: "rare", art: "rocket", unlocked: true, have: 10, need: 10 }], pets: [{ id: "corgi", unlocked: true, how: "" }, { id: "rook", unlocked: true, how: "" }] });
   if (cmd === "get_recap") {
     const k = args.days === 1 ? 1 : 5;
     return Promise.resolve({
@@ -3572,7 +4089,8 @@ function demoInvoke(cmd, args) {
       text: "",
     });
   }
-  if (cmd === "ai_recap") return new Promise((res) => setTimeout(() => res("Big Premiere day — Vlog ep 12 got almost 2 hours and you exported it! The night drive beat is coming along too. Pong hasn't had love in a few days, maybe a quick session tomorrow? 🏓"), 1200));
+  if (cmd === "get_week") return Promise.resolve(window.DEMO_WEEK ? window.DEMO_WEEK() : { from: "2026-12-21", to: "2026-12-27", before_seconds: 0, week: { days: [], total_seconds: 0, active_days: 0, by_app: [], by_project: [], by_category: [], finished: [] } });
+  if (cmd === "ai_recap") return new Promise((res) => setTimeout(() => res("Big Premiere day — Vlog ep 12 got almost 2 hours and you exported it! The night drive beat is coming along too. Pong hasn't had love in a few days, maybe a quick session tomorrow?"), 1200));
   return Promise.resolve();
 }
 if (DEMO) {

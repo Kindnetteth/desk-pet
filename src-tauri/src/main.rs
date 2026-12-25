@@ -1,12 +1,16 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod ableton;
 mod ai;
+mod backup;
 mod classify;
+mod cover;
 mod dock;
 mod progress;
 mod screen;
 mod store;
 mod tracker;
+mod update;
 mod watcher;
 
 use std::path::{Path, PathBuf};
@@ -41,6 +45,46 @@ fn get_recap(state: tauri::State<'_, AppState>, days: u32) -> store::Recap {
     state.store.lock().unwrap().recap(days)
 }
 
+/// The last 7 days, for the week card.
+#[tauri::command]
+fn get_week(state: tauri::State<'_, AppState>) -> store::Week {
+    state.store.lock().unwrap().week()
+}
+
+/// Copy the week card, to paste straight into a chat.
+#[tauri::command]
+fn copy_card(png: Vec<u8>) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    if png.starts_with(b"\x89PNG") && cover::copy_png(&png) {
+        return Ok(());
+    }
+    let _ = png;
+    Err("copying didn't work".into())
+}
+
+/// Save the week card in Pictures/Desk Pet and show it in Finder.
+#[tauri::command(async)]
+fn save_card(name: String, png: Vec<u8>) -> Result<(), String> {
+    if !png.starts_with(b"\x89PNG") {
+        return Err("not a picture".into());
+    }
+    let safe: String = name.chars().filter(|c| c.is_alphanumeric() || " -".contains(*c)).take(60).collect();
+    let dir = store::expand_home("~/Pictures/Desk Pet");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join(format!("{safe}.png"));
+    std::fs::write(&path, png).map_err(|e| e.to_string())?;
+    if std::env::var("DESKPET_DEBUG").is_err() {
+        reveal(&path.to_string_lossy());
+    }
+    Ok(())
+}
+
+// (off the main thread: years of days take a moment to read)
+#[tauri::command(async)]
+fn get_history(state: tauri::State<'_, AppState>, days: u32) -> store::History {
+    state.store.lock().unwrap().history(days)
+}
+
 #[tauri::command]
 fn get_settings(state: tauri::State<'_, AppState>) -> store::Settings {
     state.settings()
@@ -53,6 +97,13 @@ fn save_settings(
     settings: store::Settings,
 ) -> Result<(), String> {
     settings.save(&state.data_dir).map_err(|e| e.to_string())?;
+    // the menu-bar menu follows the extras picked in Settings
+    let tray_changed = state.settings.read().map(|s| s.tray_extras != settings.tray_extras).unwrap_or(true);
+    if tray_changed {
+        if let (Some(tray), Ok(menu)) = (app.tray_by_id("main"), tray_menu(&app, &settings)) {
+            let _ = tray.set_menu(Some(menu));
+        }
+    }
     if let Ok(mut p) = state.progress.lock() {
         p.set_active(&settings.species);
     }
@@ -67,7 +118,7 @@ fn save_settings(
 async fn ai_recap(state: tauri::State<'_, AppState>, days: u32) -> Result<String, String> {
     let recap = state.store.lock().map_err(|e| e.to_string())?.recap(days);
     if recap.total_seconds < 120 {
-        return Err("Not much to recap yet — go make something and ask me later! 🐾".into());
+        return Err("Not much to recap yet. Go make something and ask me later!".into());
     }
     let settings = state.settings();
     tauri::async_runtime::spawn_blocking(move || ai::summarize(&settings, &recap))
@@ -179,9 +230,18 @@ async fn screen_captured() -> Option<&'static str> {
 
 /// Ask macOS to leave the pet's windows out of screenshots and recordings.
 /// (Older capture paths respect it; newer ones may not, which is why the pet
-/// also ducks out when it spots a recording.)
+/// Debug runs only: a line from the page in the terminal.
+#[tauri::command]
+fn debug_log(text: String) {
+    if std::env::var("DESKPET_DEBUG").is_ok() {
+        eprintln!("PAGE {text}");
+    }
+}
+
 #[tauri::command]
 fn set_capture_hidden(app: AppHandle, hidden: bool) {
+    // (debug runs stay visible to screenshots, so the UI can be checked)
+    let hidden = hidden && std::env::var("DESKPET_DEBUG").is_err();
     let a2 = app.clone();
     let _ = app.run_on_main_thread(move || {
         for label in ["main", "visitor"] {
@@ -393,8 +453,48 @@ fn pointer(app: AppHandle) -> Option<(f64, f64, Option<bool>)> {
 }
 
 #[tauri::command]
-fn reveal_file(path: String) {
-    reveal(&path);
+fn reveal_file(path: String) -> Result<(), String> {
+    // moved or deleted since: open the folder it was in instead (if that's still there)
+    let p = Path::new(&path);
+    if p.exists() {
+        reveal(&path);
+        return Ok(());
+    }
+    match p.parent() {
+        Some(dir) if dir.exists() => {
+            open_path(dir);
+            Err("moved".into())
+        }
+        _ => Err("gone".into()),
+    }
+}
+
+/// Older "finished" entries only kept the file's name: find it (newest file with exactly
+/// that name, via Spotlight on Mac) and show it in Finder.
+#[tauri::command(async)]
+fn reveal_named(name: String) -> Result<(), String> {
+    if name.is_empty() || name.contains('/') {
+        return Err("gone".into());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let out = std::process::Command::new("mdfind")
+            .args(["-name", &name])
+            .output()
+            .map_err(|e| e.to_string())?;
+        let best = String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(PathBuf::from)
+            .filter(|p| p.file_name().map(|n| n.to_string_lossy() == name).unwrap_or(false))
+            .filter_map(|p| p.metadata().and_then(|m| m.modified()).ok().map(|t| (t, p)))
+            .max_by_key(|(t, _)| *t)
+            .map(|(_, p)| p);
+        if let Some(p) = best {
+            reveal(&p.to_string_lossy());
+            return Ok(());
+        }
+    }
+    Err("gone".into())
 }
 
 #[tauri::command]
@@ -403,8 +503,18 @@ fn open_data_folder(state: tauri::State<'_, AppState>) {
 }
 
 #[tauri::command]
-async fn open_settings(app: AppHandle) -> Result<(), String> {
-    show_settings(&app).map_err(|e| e.to_string())
+async fn open_settings(app: AppHandle, tab: Option<String>) -> Result<(), String> {
+    show_settings(&app).map_err(|e| e.to_string())?;
+    if let Some(tab) = tab {
+        // (twice: a window that has only just opened may miss the first one)
+        std::thread::spawn(move || {
+            for wait in [150u64, 700] {
+                std::thread::sleep(std::time::Duration::from_millis(wait));
+                let _ = app.emit("settings-tab", tab.clone());
+            }
+        });
+    }
+    Ok(())
 }
 
 /// A friend comes to visit: a second little transparent window (driven by the pet window).
@@ -470,6 +580,120 @@ fn float_everywhere(w: &tauri::WebviewWindow) {
 fn float_everywhere(_w: &tauri::WebviewWindow) {}
 
 
+/// Move and size the calling window in one go. (Two separate calls let macOS draw a
+/// frame in between, with the pet in the wrong spot.) Logical points, top-left origin.
+#[tauri::command]
+fn place_window(window: tauri::WebviewWindow, x: f64, y: f64, w: f64, h: f64) {
+    #[cfg(target_os = "macos")]
+    {
+        use std::ffi::c_void;
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct Frame {
+            x: f64,
+            y: f64,
+            w: f64,
+            h: f64,
+        }
+        extern "C" {
+            fn sel_registerName(name: *const std::ffi::c_char) -> *mut c_void;
+            fn objc_msgSend();
+        }
+        #[link(name = "CoreGraphics", kind = "framework")]
+        extern "C" {
+            fn CGMainDisplayID() -> u32;
+            fn CGDisplayBounds(id: u32) -> Frame;
+        }
+        let Ok(ns) = window.ns_window() else { return };
+        if ns.is_null() {
+            return;
+        }
+        // (a plain command runs on the main thread, where AppKit has to be called)
+        unsafe {
+            let main_h = CGDisplayBounds(CGMainDisplayID()).h;
+            let send: extern "C" fn(*mut c_void, *mut c_void, Frame, i8) = std::mem::transmute(objc_msgSend as *const ());
+            send(ns, sel_registerName(c"setFrame:display:".as_ptr()), Frame { x, y: main_h - y - h, w, h }, 1);
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = window.set_size(tauri::LogicalSize::new(w, h));
+        let _ = window.set_position(tauri::LogicalPosition::new(x, y));
+    }
+}
+
+/// Hold a picture of the pet where it is while its window changes size (see cover.rs).
+#[tauri::command]
+#[allow(unused_variables)]
+fn cover_show(window: tauri::WebviewWindow, x: f64, y: f64, w: f64, h: f64, png: String) -> bool {
+    #[cfg(target_os = "macos")]
+    if let Ok(ns) = window.ns_window() {
+        let up = cover::show(window.label(), ns, cover::Rect { x, y, w, h }, &png);
+        if up {
+            let (turn, win) = (cover::shown(window.label()), window.clone());
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(1200));
+                let w = win.clone();
+                let _ = win.run_on_main_thread(move || {
+                    cover::rescue(w.label(), w.ns_window().unwrap_or(std::ptr::null_mut()), turn);
+                });
+            });
+        }
+        return up;
+    }
+    false
+}
+#[tauri::command]
+#[allow(unused_variables)]
+fn cover_veil(window: tauri::WebviewWindow, on: bool) {
+    #[cfg(target_os = "macos")]
+    if let Ok(ns) = window.ns_window() {
+        cover::veil(ns, on);
+    }
+}
+#[tauri::command]
+#[allow(unused_variables)]
+fn cover_hide(window: tauri::WebviewWindow) {
+    #[cfg(target_os = "macos")]
+    cover::hide(window.label());
+}
+
+/// Debug runs only: watch our own windows for a few seconds, frame by frame, and print every
+/// time what's on screen changes. This is how a one-frame flash gets caught.
+#[cfg(target_os = "macos")]
+fn record_windows(app: tauri::AppHandle, secs: u64) {
+    std::thread::spawn(move || {
+        let nums = Arc::new(Mutex::new(Vec::<i64>::new()));
+        let (t0, mut last, mut frames) = (std::time::Instant::now(), None, 0);
+        while t0.elapsed().as_secs() < secs {
+            let (a, n) = (app.clone(), nums.clone());
+            let _ = app.run_on_main_thread(move || {
+                let ns: Vec<_> = ["main", "visitor"].iter().filter_map(|l| a.get_webview_window(l)).filter_map(|w| w.ns_window().ok()).collect();
+                if let Ok(mut g) = n.lock() {
+                    *g = cover::numbers(&ns);
+                }
+            });
+            let list = nums.lock().map(|g| g.clone()).unwrap_or_default();
+            if !list.is_empty() {
+                let now = cover::look(&list);
+                frames += 1;
+                if now != last {
+                    eprintln!("REC {} {:?}", t0.elapsed().as_millis(), now);
+                    last = now;
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(3));
+        }
+        eprintln!("REC done, {frames} looks");
+    });
+}
+
+/// Let clicks through the calling window (on) or catch them (off).
+#[tauri::command]
+fn set_passthrough(window: tauri::WebviewWindow, on: bool) {
+    let _ = window.set_ignore_cursor_events(on);
+}
+
 #[tauri::command]
 fn visitor_close(app: AppHandle) {
     if let Some(w) = app.get_webview_window("visitor") {
@@ -477,16 +701,63 @@ fn visitor_close(app: AppHandle) {
     }
 }
 
+#[tauri::command(async)]
+fn clear_history(state: tauri::State<'_, AppState>) -> Result<(), String> {
+    state.store.lock().map_err(|e| e.to_string())?.clear_all()?;
+    backup::clear(&state.data_dir)
+}
+
 #[tauri::command]
-fn clear_history(state: tauri::State<'_, AppState>) {
+fn update_status(app: AppHandle) -> update::Status {
+    update::status(&app)
+}
+
+#[tauri::command(async)]
+fn update_check(app: AppHandle) -> update::Status {
+    update::look(&app)
+}
+
+#[tauri::command(async)]
+fn backup_status(state: tauri::State<'_, AppState>) -> backup::Status {
+    backup::status(&state.data_dir)
+}
+
+#[tauri::command(async)]
+fn backup_now(state: tauri::State<'_, AppState>) -> Result<(), String> {
     if let Ok(mut s) = state.store.lock() {
-        s.clear_all();
+        s.save();
     }
+    if let Ok(mut p) = state.progress.lock() {
+        p.save();
+    }
+    backup::save(&state.data_dir)
+}
+
+/// Bring a backup back, and carry on with it right away.
+#[tauri::command(async)]
+fn backup_restore(app: AppHandle, state: tauri::State<'_, AppState>) -> Result<usize, String> {
+    let n = {
+        // (held throughout, so nothing saves over what's coming back)
+        let mut st = state.store.lock().map_err(|e| e.to_string())?;
+        let mut pr = state.progress.lock().map_err(|e| e.to_string())?;
+        st.save();
+        pr.save();
+        let n = backup::restore(&state.data_dir)?;
+        *st = store::Store::load(&state.data_dir);
+        *pr = progress::ProgressStore::load(&state.data_dir);
+        n
+    };
+    let s = store::Settings::load_or_create(&state.data_dir);
+    save_settings(app, state, s)?;
+    Ok(n)
 }
 
 #[tauri::command]
 fn restart_app(app: AppHandle) {
     if let Some(st) = app.try_state::<AppState>() {
+        if let Ok(mut p) = st.progress.lock() {
+            p.save();
+        }
         if let Ok(mut s) = st.store.lock() {
             s.save();
         }
@@ -758,6 +1029,26 @@ fn show_settings(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// The menu-bar menu: Hide / show pet, Settings and Quit, plus any extras picked in Settings.
+fn tray_menu(app: &AppHandle, s: &store::Settings) -> tauri::Result<Menu<tauri::Wry>> {
+    let menu = Menu::new(app)?;
+    let mut any = false;
+    for (id, label) in [("today", "Today's recap"), ("week", "This week"), ("activity", "Activity…"), ("focus", "Focus timer")] {
+        if s.tray_extras.iter().any(|x| x == id) {
+            menu.append(&MenuItem::with_id(app, id, label, true, None::<&str>)?)?;
+            any = true;
+        }
+    }
+    if any {
+        menu.append(&PredefinedMenuItem::separator(app)?)?;
+    }
+    menu.append(&MenuItem::with_id(app, "toggle", "Hide / show pet", true, None::<&str>)?)?;
+    menu.append(&MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?)?;
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&MenuItem::with_id(app, "quit", "Quit Desk Pet", true, None::<&str>)?)?;
+    Ok(menu)
+}
+
 fn on_tray_menu(app: &AppHandle, id: &str) {
     match id {
         "quit" => {
@@ -771,19 +1062,22 @@ fn on_tray_menu(app: &AppHandle, id: &str) {
         "settings" => {
             let _ = show_settings(app);
         }
-        "toggle" => {
-            if let Some(w) = app.get_webview_window("main") {
-                if w.is_visible().unwrap_or(true) {
-                    let _ = w.hide();
-                } else {
-                    let _ = w.show();
+        "activity" => {
+            let _ = show_settings(app);
+            // (a freshly opened window needs a moment before it can hear this)
+            let app = app.clone();
+            std::thread::spawn(move || {
+                for wait in [150u64, 700] {
+                    std::thread::sleep(std::time::Duration::from_millis(wait));
+                    let _ = app.emit("settings-tab", "activity");
                 }
-            }
+            });
+        }
+        "toggle" => {
+            // (the pet does it itself, so a visiting friend goes too and "hide for an hour" agrees)
+            let _ = app.emit("tray", "toggle");
         }
         other => {
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.show();
-            }
             let _ = app.emit("tray", other.to_string());
         }
     }
@@ -824,17 +1118,32 @@ fn main() {
         return;
     }
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             get_recap,
+            get_history,
+            get_week,
+            save_card,
+            copy_card,
             get_settings,
             save_settings,
             ai_recap,
             test_ai,
             reveal_file,
+            reveal_named,
             open_data_folder,
             open_settings,
             clear_history,
+            update_status,
+            update_check,
+            backup_status,
+            backup_now,
+            backup_restore,
             restart_app,
+            debug_log,
+            cover_show,
+            cover_veil,
+            cover_hide,
             pick_folder,
             get_login_item,
             set_login_item,
@@ -854,6 +1163,8 @@ fn main() {
             get_progress,
             visitor_open,
             visitor_close,
+            place_window,
+            set_passthrough,
             pet_event,
             set_tray_icon,
             cursor_pos,
@@ -868,10 +1179,28 @@ fn main() {
             if std::env::var("DESKPET_DEBUG").is_ok() {
                 let h = app.handle().clone();
                 std::thread::spawn(move || loop {
-                    std::thread::sleep(std::time::Duration::from_secs(3));
+                    std::thread::sleep(std::time::Duration::from_secs(1));
                     if std::path::Path::new("/tmp/deskpet-visit").exists() {
                         let _ = std::fs::remove_file("/tmp/deskpet-visit");
                         let _ = h.emit("debug-visit", ());
+                    }
+                    if let Ok(cmd) = std::fs::read_to_string("/tmp/deskpet-cmd") {
+                        let _ = std::fs::remove_file("/tmp/deskpet-cmd");
+                        #[cfg(target_os = "macos")]
+                        if let Some(s) = cmd.trim().strip_prefix("rec ") {
+                            record_windows(h.clone(), s.parse().unwrap_or(5));
+                            continue;
+                        }
+                        #[cfg(target_os = "macos")]
+                        if cmd.trim() == "windows" {
+                            let a = h.clone();
+                            let _ = h.run_on_main_thread(move || {
+                                let ws: Vec<_> = ["main", "visitor"].iter().filter_map(|l| a.get_webview_window(l).and_then(|w| w.ns_window().ok()).map(|n| (*l, n))).collect();
+                                eprintln!("WINS {}", cover::list(&ws));
+                            });
+                            continue;
+                        }
+                        let _ = h.emit("debug-cmd", cmd.trim().to_string());
                     }
                     let h2 = h.clone();
                     let _ = h.run_on_main_thread(move || {
@@ -905,6 +1234,9 @@ fn main() {
 
             let data_dir = store::data_dir();
             let settings = Arc::new(RwLock::new(store::Settings::load_or_create(&data_dir)));
+            if settings.read().map_or(false, |s| s.track_projects) {
+                ableton::fill_old_days(&data_dir);
+            }
             let store = Arc::new(Mutex::new(store::Store::load(&data_dir)));
             let progress = Arc::new(Mutex::new(progress::ProgressStore::load(&data_dir)));
             if let (Ok(mut p), Ok(s)) = (progress.lock(), settings.read()) {
@@ -916,6 +1248,9 @@ fn main() {
                 settings: settings.clone(),
                 data_dir: data_dir.clone(),
             });
+
+            backup::start(data_dir.clone(), settings.clone());
+            update::start(app.handle().clone(), data_dir.clone(), settings.clone());
 
             let recent: tracker::Recent = Default::default();
             tracker::start(
@@ -934,18 +1269,7 @@ fn main() {
             );
 
             // Menu-bar / system-tray menu
-            let today = MenuItem::with_id(app, "today", "Today's recap", true, None::<&str>)?;
-            let week = MenuItem::with_id(app, "week", "This week", true, None::<&str>)?;
-            let smart = MenuItem::with_id(app, "ai", "AI recap ✨", true, None::<&str>)?;
-            let toggle = MenuItem::with_id(app, "toggle", "Hide / show pet", true, None::<&str>)?;
-            let prefs = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Quit Desk Pet", true, None::<&str>)?;
-            let sep1 = PredefinedMenuItem::separator(app)?;
-            let sep2 = PredefinedMenuItem::separator(app)?;
-            let menu = Menu::with_items(
-                app,
-                &[&today, &week, &smart, &sep1, &toggle, &prefs, &sep2, &quit],
-            )?;
+            let menu = tray_menu(app.handle(), &settings.read().map(|s| s.clone()).unwrap_or_default())?;
 
             // The tray icon itself is declared in tauri.conf.json ("trayIcon"); attach the menu here.
             match app.tray_by_id("main") {

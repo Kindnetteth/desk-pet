@@ -1,0 +1,8 @@
+<!doctype html><meta charset="utf-8"><title>Colours (dev)</title>
+<!-- Dev tool: every pet in every colour. ?pets=cat,kaze &px=64 &mode=front&bg=cfd8dc -->
+<style>body{margin:0;font:10px sans-serif}.r{display:flex;align-items:center}.r b{width:56px}canvas{image-rendering:pixelated}</style>
+<body><script>for(const f of["acts","pixel","cosmetics"])document.write('<script src="../src/'+f+'.js?t='+Date.now()+'"><\/script>')</script>
+<script>
+const q=new URLSearchParams(location.search),px=+q.get("px")||64,pets=(q.get("pets")||Object.keys(PETS).join()).split(","),cols=Cosmetics.WARDROBE.filter(w=>w.slot==="color").map(w=>w.id);document.body.style.background="#"+(q.get("bg")||"cfd8dc");
+for(const id of pets){const r=document.createElement("div");r.className="r";r.innerHTML=`<b>${id}</b>`;for(const c of cols){const s=PixelPet.render(id,{mode:q.get("mode")||"front",phase:1,tail:0,eyes:"open",wear:c?"color:"+c:""}),d=document.createElement("canvas");d.width=d.height=s.width;d.getContext("2d").drawImage(s,0,0);d.style.cssText=`width:${px}px;height:${px}px`;d.title=id+" "+c;r.append(d)}document.body.append(r)}
+</script>

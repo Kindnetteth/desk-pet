@@ -4,7 +4,6 @@
 use chrono::{Duration as CDuration, Local, Timelike};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -21,192 +20,317 @@ pub const ACHIEVEMENTS: &[Ach] = &[
         id: "hello",
         name: "Hello there",
         desc: "Meet your desk pet",
-        icon: "👋",
+        icon: "",
         xp: 10,
     },
     Ach {
         id: "pet_10",
         name: "Good pet",
         desc: "Pet your pet 10 times",
-        icon: "💕",
+        icon: "",
         xp: 30,
     },
     Ach {
         id: "pet_100",
         name: "Best friends",
         desc: "Pet your pet 100 times",
-        icon: "💞",
+        icon: "",
         xp: 120,
     },
     Ach {
         id: "export_1",
         name: "Shipped it",
         desc: "Finish your first song, video or image",
-        icon: "📦",
+        icon: "",
         xp: 40,
     },
     Ach {
         id: "export_10",
         name: "Ten and counting",
         desc: "Finish 10 songs, videos or images",
-        icon: "🚀",
+        icon: "",
         xp: 120,
     },
     Ach {
         id: "export_50",
         name: "Prolific",
         desc: "Finish 50 songs, videos or images",
-        icon: "🏭",
+        icon: "",
         xp: 300,
     },
     Ach {
         id: "edit_10h",
         name: "Editor brain",
         desc: "Edit video for 10 hours",
-        icon: "🎬",
+        icon: "",
         xp: 150,
     },
     Ach {
         id: "music_10h",
         name: "Beat maker",
         desc: "Make music for 10 hours",
-        icon: "🎧",
+        icon: "",
         xp: 150,
     },
     Ach {
         id: "code_10h",
         name: "Game dev grind",
         desc: "Code or build games for 10 hours",
-        icon: "🕹️",
+        icon: "",
         xp: 150,
     },
     Ach {
         id: "design_5h",
         name: "Thumbnail wizard",
         desc: "Design for 5 hours",
-        icon: "🎨",
+        icon: "",
         xp: 100,
     },
     Ach {
         id: "night_owl",
         name: "Night owl",
         desc: "Be busy between 1 and 4 am",
-        icon: "🦉",
+        icon: "",
         xp: 40,
     },
     Ach {
         id: "early_bird",
         name: "Early bird",
         desc: "Be busy before 7 am",
-        icon: "🐤",
+        icon: "",
         xp: 40,
     },
     Ach {
         id: "streak_3",
         name: "On a roll",
         desc: "Use your computer 3 days in a row",
-        icon: "🔥",
+        icon: "",
         xp: 60,
     },
     Ach {
         id: "streak_7",
         name: "Week warrior",
-        desc: "7-day streak",
-        icon: "⚡",
+        desc: "Use your computer 7 days in a row",
+        icon: "",
         xp: 150,
     },
     Ach {
         id: "streak_30",
         name: "Unstoppable",
-        desc: "30-day streak",
-        icon: "👑",
+        desc: "Use your computer 30 days in a row",
+        icon: "",
         xp: 600,
     },
     Ach {
         id: "focus_1",
         name: "Deep work",
         desc: "Finish a focus session",
-        icon: "⏱️",
+        icon: "",
         xp: 40,
     },
     Ach {
         id: "focus_10",
         name: "Zen master",
         desc: "Finish 10 focus sessions",
-        icon: "🧘",
+        icon: "",
         xp: 200,
     },
     Ach {
         id: "ai_1",
         name: "Big brain",
         desc: "Get an AI recap",
-        icon: "🧠",
+        icon: "",
         xp: 20,
     },
     Ach {
         id: "surfer",
         name: "Window surfer",
         desc: "Your pet hopped onto a window",
-        icon: "🏄",
+        icon: "",
         xp: 30,
     },
     Ach {
         id: "climber",
         name: "Wall climber",
         desc: "Your pet climbed a wall",
-        icon: "🧗",
+        icon: "",
         xp: 30,
     },
     Ach {
         id: "play_10",
         name: "Playtime",
-        desc: "Play chase with your pet 10 times",
-        icon: "🧶",
+        desc: "Play 10 games with your pet",
+        icon: "",
         xp: 60,
     },
     Ach {
         id: "visit_1",
         name: "Company!",
         desc: "A friend came to visit",
-        icon: "🏠",
+        icon: "",
         xp: 30,
     },
     Ach {
         id: "visit_25",
         name: "Social butterfly",
         desc: "25 friend visits",
-        icon: "🦋",
+        icon: "",
         xp: 150,
     },
     Ach {
         id: "bond_5",
         name: "Bestie",
         desc: "Reach bond level 5 with a pet",
-        icon: "💗",
+        icon: "",
         xp: 100,
     },
     Ach {
         id: "collector_5",
         name: "Collector",
         desc: "Unlock 5 extra pets",
-        icon: "🧸",
+        icon: "",
         xp: 150,
     },
     Ach {
         id: "level_5",
         name: "Level 5",
         desc: "Reach level 5",
-        icon: "⭐",
+        icon: "",
         xp: 0,
     },
     Ach {
         id: "level_10",
-        name: "Level 10",
+        name: "Double digits",
         desc: "Reach level 10",
-        icon: "🌟",
+        icon: "",
         xp: 0,
     },
+    Ach {
+        id: "music_100h",
+        name: "Platinum record",
+        desc: "Make music for 100 hours",
+        icon: "",
+        xp: 500,
+    },
+    Ach {
+        id: "edit_50h",
+        name: "Final cut",
+        desc: "Edit video for 50 hours",
+        icon: "",
+        xp: 400,
+    },
+    Ach {
+        id: "code_50h",
+        name: "It compiles",
+        desc: "Code or build games for 50 hours",
+        icon: "",
+        xp: 400,
+    },
+    Ach {
+        id: "design_25h",
+        name: "Pixel perfect",
+        desc: "Design for 25 hours",
+        icon: "",
+        xp: 300,
+    },
+    Ach {
+        id: "export_250",
+        name: "Unreal output",
+        desc: "Finish 250 songs, videos or images",
+        icon: "",
+        xp: 600,
+    },
+    Ach {
+        id: "streak_60",
+        name: "Part of the furniture",
+        desc: "Use your computer 60 days in a row",
+        icon: "",
+        xp: 800,
+    },
+    Ach {
+        id: "bond_10",
+        name: "Soulmates",
+        desc: "Reach bond level 10 with a pet",
+        icon: "",
+        xp: 200,
+    },
+    // secret ones: hidden (a "?") until you stumble on them
+    Ach {
+        id: "flyer",
+        name: "Frequent flyer",
+        desc: "Throw your pet 20 times",
+        icon: "",
+        xp: 60,
+    },
+    Ach {
+        id: "stars",
+        name: "Seeing stars",
+        desc: "Bonk your pet into a wall hard enough to make it dizzy",
+        icon: "",
+        xp: 40,
+    },
+    Ach {
+        id: "fashion",
+        name: "Fashionista",
+        desc: "Change hats 10 times",
+        icon: "",
+        xp: 40,
+    },
 ];
+
+/// Rarity, badge art and secrecy for each achievement.
+/// Common 10 pts · Rare 25 · Epic 50 · Legendary 100 · Secret 50.
+pub fn ach_style(id: &str) -> (&'static str, &'static str, bool) {
+    match id {
+        "hello" => ("common", "smile", false),
+        "pet_10" => ("common", "heart", false),
+        "export_1" => ("common", "box", false),
+        "surfer" => ("common", "surf", false),
+        "focus_1" => ("common", "hourglass", false),
+        "visit_1" => ("common", "house", false),
+        "ai_1" => ("common", "star", false),
+        "streak_3" => ("rare", "flame", false),
+        "export_10" => ("rare", "rocket", false),
+        "night_owl" => ("rare", "moon", false),
+        "early_bird" => ("rare", "sun", false),
+        "play_10" => ("rare", "yarn", false),
+        "climber" => ("rare", "peak", false),
+        "level_5" => ("rare", "gem", false),
+        "streak_7" => ("epic", "blueflame", false),
+        "music_10h" => ("epic", "note", false),
+        "code_10h" => ("epic", "pad", false),
+        "edit_10h" => ("epic", "clap", false),
+        "design_5h" => ("epic", "star", false),
+        "pet_100" => ("epic", "hearts", false),
+        "focus_10" => ("epic", "lotus", false),
+        "bond_5" => ("epic", "bond", false),
+        "visit_25" => ("epic", "house", false),
+        "streak_30" => ("legendary", "crown", false),
+        "export_50" => ("legendary", "trophy", false),
+        "collector_5" => ("legendary", "star", false),
+        "level_10" => ("legendary", "gem", false),
+        "music_100h" => ("legendary", "note", false),
+        "edit_50h" => ("legendary", "clap", false),
+        "code_50h" => ("legendary", "pad", false),
+        "design_25h" => ("legendary", "peak", false),
+        "export_250" => ("legendary", "trophy", false),
+        "streak_60" => ("legendary", "flame", false),
+        "bond_10" => ("legendary", "bond", false),
+        "flyer" => ("secret", "rocket", true),
+        "stars" => ("secret", "star", true),
+        "fashion" => ("secret", "crown", true),
+        _ => ("common", "star", false),
+    }
+}
+pub fn tier_points(tier: &str) -> u64 {
+    match tier {
+        "rare" => 25,
+        "epic" => 50,
+        "legendary" => 100,
+        "secret" => 50,
+        _ => 10,
+    }
+}
 
 /// What it takes to unlock a pet.
 pub enum Need {
@@ -229,18 +353,28 @@ pub enum Need {
 /// Extra pets you can unlock (pet id, what it takes, secret?). Starter pets aren't listed.
 pub const PET_UNLOCKS: &[(&str, Need, bool)] = &[
     ("corgi", Need::Level(3), false),
+    ("ren", Need::Level(4), false),
     ("duck", Need::Streak(3), false),
     ("redpanda", Need::Level(5), false),
+    ("kaze", Need::Streak(5), false),
+    ("hazel", Need::Level(6), false),
     ("hamster", Need::Count("pets", 150, "pets"), false),
     ("ghost", Need::Ach("night_owl"), false),
     ("bear", Need::Count("focus", 5, "focus sessions"), false),
+    ("nova", Need::Count("focus", 10, "focus sessions"), false),
+    ("rook", Need::Count("exports", 10, "things you finished"), false),
+    ("byte", Need::Count("sec_coding", 10 * 3600, "hours of coding / game dev"), false),
     ("capybara", Need::Level(8), false),
     ("koala", Need::Streak(7), false),
     ("panda", Need::Level(12), false),
+    ("momo", Need::Level(14), false),
+    ("shiro", Need::Level(16), false),
+    ("raiden", Need::Level(18), false),
     ("sheep", Need::Count("focus", 15, "focus sessions"), false),
     ("raccoon", Need::Count("exports", 25, "things you finished"), false),
     ("pig", Need::Count("pets", 500, "pets"), false),
     ("axolotl", Need::Bond(5), false),
+    ("lune", Need::Count("sec_total", 30 * 3600, "hours with Desk Pet"), false),
     ("robot", Need::Count("sec_coding", 40 * 3600, "hours of coding / game dev"), false),
     ("owl", Need::Count("sec_total", 100 * 3600, "hours with Desk Pet"), false),
     ("slime", Need::BondPets(3, 3), true),
@@ -251,7 +385,7 @@ pub const PET_UNLOCKS: &[(&str, Need, bool)] = &[
 pub const ALL_PETS: &[&str] = &[
     "cat", "blackcat", "shiba", "fox", "dragon", "bunny", "penguin", "frog", "corgi", "duck",
     "redpanda", "hamster", "ghost", "bear", "capybara", "koala", "panda", "sheep", "raccoon",
-    "pig", "axolotl", "robot", "owl", "slime", "unicorn",
+    "pig", "axolotl", "robot", "owl", "slime", "unicorn", "ren", "nova", "rook", "kaze", "lune", "sunny", "hazel", "byte", "shiro", "raiden", "momo",
 ];
 
 /// Bond titles by bond level.
@@ -283,6 +417,8 @@ pub struct Progress {
     pub pets: Vec<String>,
     /// the pet that's out right now
     pub active: String,
+    /// achievement id → the day you earned it ("2026-11-04")
+    pub earned: BTreeMap<String, String>,
 }
 
 #[derive(Serialize, Clone)]
@@ -301,6 +437,14 @@ pub struct AchView {
     pub desc: String,
     pub icon: String,
     pub unlocked: bool,
+    /// common | rare | epic | legendary | secret
+    pub tier: String,
+    /// which pixel badge to draw
+    pub art: String,
+    pub points: u64,
+    pub secret: bool,
+    /// the day it was earned, if known
+    pub earned: String,
     /// XP you get for it
     pub xp: u64,
     /// how far along you are (seconds for the hour goals)
@@ -386,10 +530,7 @@ fn today() -> String {
 
 impl ProgressStore {
     pub fn load(dir: &Path) -> Self {
-        let p = fs::read_to_string(dir.join("progress.json"))
-            .ok()
-            .and_then(|t| serde_json::from_str::<Progress>(&t).ok())
-            .unwrap_or_default();
+        let p: Progress = crate::store::read_safe(&dir.join("progress.json")).unwrap_or_default();
         let mut st = ProgressStore {
             p,
             dir: dir.to_path_buf(),
@@ -421,7 +562,7 @@ impl ProgressStore {
 
     pub fn save(&mut self) {
         if let Ok(json) = serde_json::to_string_pretty(&self.p) {
-            let _ = fs::write(self.dir.join("progress.json"), json);
+            let _ = crate::store::write_safe(&self.dir.join("progress.json"), &json);
         }
         self.dirty = false;
         self.last_save = Instant::now();
@@ -475,6 +616,16 @@ impl ProgressStore {
             "collector_5" => self.unlocked_pets().len() >= 5,
             "level_5" => self.level() >= 5,
             "level_10" => self.level() >= 10,
+            "music_100h" => c("sec_music") >= 360000,
+            "edit_50h" => c("sec_editing") >= 180000,
+            "code_50h" => c("sec_coding") >= 180000,
+            "design_25h" => c("sec_design") >= 90000,
+            "export_250" => c("exports") >= 250,
+            "streak_60" => (self.p.best_streak as u64) >= 60,
+            "bond_10" => self.best_bond() as u64 >= 10,
+            "flyer" => c("throw") >= 20,
+            "stars" => c("dizzy") >= 1,
+            "fashion" => c("hat") >= 10,
             _ => false,
         }
     }
@@ -510,6 +661,16 @@ impl ProgressStore {
             "collector_5" => (self.unlocked_pets().len() as u64, 5),
             "level_5" => (self.level() as u64, 5),
             "level_10" => (self.level() as u64, 10),
+            "music_100h" => (c("sec_music"), 360000),
+            "edit_50h" => (c("sec_editing"), 180000),
+            "code_50h" => (c("sec_coding"), 180000),
+            "design_25h" => (c("sec_design"), 90000),
+            "export_250" => (c("exports"), 250),
+            "streak_60" => (self.p.best_streak as u64, 60),
+            "bond_10" => (self.best_bond() as u64, 10),
+            "flyer" => (c("throw"), 20),
+            "stars" => (c("dizzy").min(1), 1),
+            "fashion" => (c("hat"), 10),
             _ => (0, 1),
         };
         (have.min(need), need)
@@ -611,7 +772,7 @@ impl ProgressStore {
                     kind: "bond".into(),
                     title: format!("Bond level {b1}"),
                     desc: bond_title(b1).into(),
-                    icon: "💗".into(),
+                    icon: "".into(),
                     pet: pet.clone(),
                 });
             }
@@ -622,7 +783,7 @@ impl ProgressStore {
                 kind: "level".into(),
                 title: format!("Level {after}!"),
                 desc: "You leveled up".into(),
-                icon: "⬆️".into(),
+                icon: "".into(),
                 pet: String::new(),
             });
         }
@@ -636,6 +797,7 @@ impl ProgressStore {
             for a in ACHIEVEMENTS {
                 if !self.p.unlocked.iter().any(|u| u == a.id) && self.met(a.id) {
                     self.p.unlocked.push(a.id.to_string());
+                    self.p.earned.insert(a.id.to_string(), today());
                     self.dirty = true;
                     new_xp += a.xp;
                     out.push(Notice {
@@ -649,16 +811,15 @@ impl ProgressStore {
             }
             self.gain(new_xp, out);
             for pet in self.unlocked_pets() {
+                // (also when an update brings a pet you've already earned)
                 if !self.p.pets.iter().any(|p| p == pet) {
                     self.p.pets.push(pet.to_string());
                     self.dirty = true;
-                }
-                if !pets_before.contains(&pet) {
                     out.push(Notice {
                         kind: "unlock".into(),
                         title: "New pet unlocked!".into(),
                         desc: pet.into(),
-                        icon: "🎁".into(),
+                        icon: "".into(),
                         pet: pet.into(),
                     });
                 }
@@ -767,6 +928,9 @@ impl ProgressStore {
             }
             "ride" => self.bump("ride", 1),
             "climb" => self.bump("climb", 1),
+            "throw" => self.bump("throw", 1),
+            "dizzy" => self.bump("dizzy", 1),
+            "hat" => self.bump("hat", 1),
             _ => {}
         }
         self.check(&mut out);
@@ -789,12 +953,18 @@ impl ProgressStore {
                 .map(|a| {
                     let unlocked = self.p.unlocked.iter().any(|u| u == a.id);
                     let (have, need) = self.ach_meter(a.id);
+                    let (tier, art, secret) = ach_style(a.id);
                     AchView {
                         id: a.id.into(),
                         name: a.name.into(),
                         desc: a.desc.into(),
                         icon: a.icon.into(),
                         unlocked,
+                        tier: tier.into(),
+                        art: art.into(),
+                        points: tier_points(tier),
+                        secret,
+                        earned: self.p.earned.get(a.id).cloned().unwrap_or_default(),
                         xp: a.xp,
                         have: if unlocked { need } else { have },
                         need,
@@ -824,6 +994,45 @@ impl ProgressStore {
                 .collect(),
             active: self.p.active.clone(),
             counters: self.p.counters.clone(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A long-time user updates: new pets and badges they've already earned arrive once, and only once.
+    #[test]
+    fn update_brings_what_was_already_earned() {
+        let dir = std::env::temp_dir().join(format!("deskpet-progress-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut p = ProgressStore::load(&dir);
+        p.p.xp = 20697;
+        p.p.bond.insert("fox".into(), 3968);
+        let mut out = vec![];
+        p.check(&mut out);
+        let shiro = |o: &[Notice]| o.iter().filter(|n| n.pet == "shiro").count();
+        assert!(p.level() >= 25);
+        assert_eq!(shiro(&out), 1);
+        assert!(p.p.unlocked.iter().any(|u| u == "bond_10"));
+        // forget Shiro only, as in a save from before this version
+        p.p.pets.retain(|x| x != "shiro");
+        let mut out = vec![];
+        p.check(&mut out);
+        assert_eq!((shiro(&out), out.len()), (1, 1));
+        let mut out = vec![];
+        p.check(&mut out);
+        assert!(out.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn every_badge_can_be_measured() {
+        let dir = std::env::temp_dir().join(format!("deskpet-badges-{}", std::process::id()));
+        let p = ProgressStore::load(&dir);
+        for a in ACHIEVEMENTS {
+            assert!(p.ach_meter(a.id).1 > 0, "{} has no goal", a.id);
         }
     }
 }

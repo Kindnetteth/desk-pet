@@ -1,0 +1,32 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Hand-drawn sprites (dev)</title>
+<!-- Dev tool for the hand-drawn pixel pets: every frame of a pet, big, with and without hats.
+     Serve the repo root and open /dev/sprites.html -->
+<style>
+body{margin:0;background:#2a2440;color:#eee;font:12px system-ui;padding:12px}
+.row{display:flex;gap:8px;align-items:flex-end;margin-bottom:10px;flex-wrap:wrap}
+figure{margin:0;text-align:center}
+canvas{width:192px;height:192px;image-rendering:pixelated;background:#3a3456;border-radius:8px}
+.light canvas{background:#e9e2d2}
+</style></head><body>
+<div id="out"></div>
+<script>document.write('<script src="../src/sprites/sprites.js?t=' + Date.now() + '"><\/script>');</script>
+<script>document.write('<script src="../src/sprites/cat.js?t=' + Date.now() + '"><\/script>');</script>
+<script>document.write('<script src="../src/sprites/hats.js?t=' + Date.now() + '"><\/script>');</script>
+<script>
+const q = new URLSearchParams(location.search);
+const pet = q.get("pet") || "cat";
+if (q.get("light")) document.body.classList.add("light");
+const out = document.getElementById("out");
+const frames = ["stand", "walk0", "walk1", "walk2", "walk3", "sit", "sleep", "front"];
+for (const wear of (q.get("wear") || ",head:beanie,head:crown,head:tophat,head:party").split(",")) {
+  const row = document.createElement("div"); row.className = "row";
+  for (const f of frames) for (const eyes of f === "front" ? ["open", "happy"] : ["open"]) {
+    const fig = document.createElement("figure");
+    const c = Sprites.frame(pet, f, { eyes, wear });
+    c.style.width = c.style.height = (q.get("px") || 160) + "px";
+    fig.append(c, Object.assign(document.createElement("figcaption"), { textContent: f + (wear ? " " + wear : "") }));
+    row.append(fig);
+  }
+  out.append(row);
+}
+</script></body></html>

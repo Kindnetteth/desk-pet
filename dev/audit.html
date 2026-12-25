@@ -1,0 +1,41 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Cosmetics audit (dev)</title>
+<!-- Dev tool: runs the pixel engine's audit() on every pet x pose x item and lists problems.
+     Serve the repo root and open /dev/audit.html (?item=head:cap to see one item on everyone) -->
+<style>body{margin:0;background:#2a2440;color:#eee;font:12px system-ui;padding:10px}
+.row{display:flex;gap:3px;align-items:center;margin-bottom:3px}.row b{width:76px;flex:none}
+img{width:64px;height:64px;image-rendering:pixelated;background:#3a3456;border-radius:4px}img.bad{outline:2px solid #ff4d6d}
+pre{white-space:pre-wrap}</style></head><body><div id="out"></div>
+<script>document.write('<script src="../src/pixel.js?t=' + Date.now() + '"><\/script>');</script>
+<script>
+const q = new URLSearchParams(location.search), P = PixelPet;
+const modes = (q.get("modes") || "stand,walk,run,sit,sleep,front,crouch,air,flail,bow").split(",");
+const pets = (q.get("pets") || Object.keys(PETS).join(",")).split(",");
+const items = [];
+for (const [slot, list] of Object.entries(P.WEAR)) for (const id of Object.keys(list)) items.push(slot + ":" + id);
+const out = document.getElementById("out");
+if (q.get("px")) document.head.append(Object.assign(document.createElement("style"), { textContent: `img{width:${q.get("px")}px;height:${q.get("px")}px}` }));
+const all = [];
+const runAudit = (id, mode, w) => { try { return P.audit(id, { mode, phase: 1, tail: 0, eyes: "open" }, w).issues; } catch (e) { return [[w, "CRASH " + e.message]]; } };
+if (q.get("item")) {
+  for (const w of q.get("item").split(";")) for (const id of pets) {
+    if (!P.fits(id, w.split(":")[0], w.split(":")[1])) continue;
+    const row = document.createElement("div"); row.className = "row"; row.innerHTML = "<b>" + id + "</b>";
+    for (const m of modes) {
+      const iss = runAudit(id, m, w);
+      const img = document.createElement("img"); img.src = P.render(id, { mode: m, phase: 1, tail: 0, eyes: "open", wear: w }).toDataURL();
+      img.title = m + "\n" + iss.map((i) => i.join(": ")).join("\n"); if (iss.length) img.className = "bad"; row.append(img);
+    }
+    out.append(row);
+  }
+} else {
+  for (const w of items) for (const id of pets) {
+    const [slot, it] = w.split(":"); if (!P.fits(id, slot, it)) continue;
+    for (const m of modes) for (const [name, what] of runAudit(id, m, w)) all.push([w, id, m, what]);
+  }
+  const by = {}; for (const [w, id, m, what] of all) (by[w + " — " + what.replace(/\(.*\)/, "")] ||= []).push(id + "/" + m);
+  const pre = document.createElement("pre");
+  pre.textContent = all.length + " issues\n\n" + Object.entries(by).sort((a, b) => b[1].length - a[1].length).map(([k, v]) => k + "  [" + v.length + "]\n   " + v.join(", ")).join("\n\n");
+  out.append(pre);
+}
+window.__all = all;
+</script></body></html>

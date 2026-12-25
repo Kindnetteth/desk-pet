@@ -8,6 +8,10 @@ const IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent);
 const PETS = window.PETS;
 
 let s = null;
+// live animated pets on this page: stopped whenever a panel is rebuilt
+const live = new Set();
+function liveSprite(host, id) { const sp = window.PixelPet.create(host, id); live.add(sp); return sp; }
+function stopLive(root) { for (const sp of [...live]) if (!root || root.contains(sp.canvas) || !sp.canvas.isConnected) { sp.destroy(); live.delete(sp); } }
 
 // ---------------------------------------------------------------- tiny DOM helper
 function h(tag, attrs = {}, ...kids) {
@@ -28,14 +32,18 @@ function h(tag, attrs = {}, ...kids) {
 
 // ---------------------------------------------------------------- saving
 let saveTimer = null, savedTimer = null;
+// what you changed that isn't saved yet: news from the pet's window never overwrites it
+let unsaved = {};
 function set(key, val) {
-  s[key] = val;
+  const was = s[key];
+  s[key] = val; unsaved[key] = val;
+  if (key === "species" && was !== val && typeof refreshWardrobe === "function") setTimeout(refreshWardrobe, 0);
   clearTimeout(saveTimer);
   saveTimer = setTimeout(save, 250);
   if (key === "theme") applyTheme();
 }
 async function save() {
-  const el = document.getElementById("saved");
+  const el = document.getElementById("saved"), sent = unsaved; unsaved = {};
   try {
     await invoke("save_settings", { settings: s });
     el.textContent = "Saved";
@@ -71,10 +79,10 @@ function toggle(key, onChange) {
 function seg(key, opts, onChange) {
   const el = h("div", { class: "seg", role: "radiogroup" });
   for (const [val, label] of opts) {
-    const b = h("button", { class: s[key] === val ? "on" : "", role: "radio" }, label);
+    const b = h("button", { class: s[key] === val ? "on" : "", role: "radio", "aria-checked": String(s[key] === val) }, label);
     b.addEventListener("click", () => {
       set(key, val);
-      [...el.children].forEach((c) => c.classList.toggle("on", c === b));
+      [...el.children].forEach((c) => { c.classList.toggle("on", c === b); c.setAttribute("aria-checked", String(c === b)); });
       onChange && onChange(val);
     });
     el.append(b);
@@ -87,6 +95,7 @@ function select(key, opts) {
   return el;
 }
 function row(label, desc, control, extraClass = "") {
+  if (control && control.setAttribute && !control.getAttribute("aria-label") && control.tagName !== "DIV" && !control.classList.contains("btn")) control.setAttribute("aria-label", label);
   return h("div", { class: "row " + extraClass },
     h("div", { class: "txt" }, h("div", { class: "lbl" }, label), desc ? h("div", { class: "desc" }, desc) : null),
     control ? h("div", { class: "ctl" }, control) : null);
@@ -94,7 +103,18 @@ function row(label, desc, control, extraClass = "") {
 function section(title, ...rows) {
   return h("section", { class: "sec" }, h("h2", {}, title), h("div", { class: "card" }, rows.filter(Boolean)));
 }
-const prettyPath = (p) => p;
+
+// ---------------------------------------------------------------- your pets' names, one each
+const curPet = () => window.PixelPet.resolve(s.species), nameOf = (id) => window.Cosmetics.nameOf(s, id);
+function bringOut(id) {
+  for (const [k, v] of Object.entries(window.Cosmetics.bringOut(s, id))) set(k, v);
+  const n = document.getElementById("pet-name"); if (n) n.value = s.pet_name;
+}
+function rename(text) {
+  const id = curPet(), names = { ...(s.pet_names || {}) }, n = text.trim();
+  if (n && n !== PETS[id].name) names[id] = n; else delete names[id];
+  set("pet_names", names); set("pet_name", n || PETS[id].name);
+}
 
 // ---------------------------------------------------------------- hero
 let heroSprite = null;
@@ -103,12 +123,13 @@ function renderHero() {
   const def = PETS[id];
   const host = document.getElementById("hero-pet");
   if (!heroSprite) heroSprite = window.PixelPet.create(host, id);
-  heroSprite.set({ species: id, mode: "front", eyes: "happy", hat: window.Cosmetics ? window.Cosmetics.wear(s, "") : "" });
+  if (!host.dataset.wired) { host.dataset.wired = "1"; host.addEventListener("mouseenter", () => heroSprite.set({ eyes: "love" })); host.addEventListener("mouseleave", () => heroSprite.set({ eyes: "happy" })); }
+  heroSprite.set({ species: id, mode: "front", eyes: "happy", hat: "", wear: window.Cosmetics ? window.Cosmetics.wear(s, "") : "" });
   const sub = document.getElementById("hero-sub");
   sub.textContent = `${def.name === s.pet_name ? "" : def.name + " · "}${def.blurb}`;
   if (window.Voice) sub.append(h("div", { class: "hero-trait" }, "Personality: " + window.Voice.trait(id)));
   const b = bondOf(id);
-  if (b) sub.append(h("div", { class: "hero-bond" }, h("span", {}, `♥ Bond level ${b.level} · ${b.title}`), bar((b.into / b.need) * 100, "pink")));
+  if (b) sub.append(h("div", { class: "hero-bond" }, h("span", {}, `Bond level ${b.level} · ${b.title}`), bar((b.into / b.need) * 100, "pink")));
   
 }
 
@@ -129,6 +150,42 @@ function fmtHave(lk) {
   const f = (n) => (hrs ? Math.floor(n / 3600) : n);
   return `${f(lk.have)} / ${f(lk.need)}`;
 }
+// who this pet knows: every pet has its own friends
+function refreshFriends() {
+  for (const [sel, make] of [[".friends:not(.moves)", friendsCard], [".moves", movesCard]]) { const old = document.querySelector(sel), now = make(); if (old && now) old.replaceWith(now); }
+}
+function friendsCard() {
+  const me = window.PixelPet.resolve(s.species), F = window.Friends;
+  if (!F) return null;
+  F.migrate(me);
+  const all = F.list(me).filter((f) => PETS[f.id]);
+  const box = h("div", { class: "friends" }, h("div", { class: "fr-head" }, `${nameOf(me)}'s friends`));
+  if (!all.length) { box.append(h("div", { class: "fr-none" }, "Nobody yet. Friends drop by when you take a break.")); return box; }
+  const row = h("div", { class: "fr-row" });
+  for (const f of all.slice(0, 8)) {
+    const pv = h("div", { class: "fr-pv" }), w = f.w || {}, mine = w[me] || 0, theirs = w[f.id] || 0;
+    const facts = [`${f.n} visit${f.n > 1 ? "s" : ""}`, mine + theirs ? `races ${mine}–${theirs}` : null].filter(Boolean).join(" · ");
+    row.append(h("div", { class: "fr" }, pv, h("div", {}, h("div", { class: "fr-nm" }, PETS[f.id].name), h("div", { class: "fr-lb" }, f.label), h("div", { class: "fr-ft" }, facts))));
+    const c = window.PixelPet.render(f.id, { mode: "front", phase: 0, tail: 0, eyes: f.stage >= 3 ? "happy" : "open", hat: "", wear: "", flip: false }), cv = document.createElement("canvas");
+    cv.width = c.width; cv.height = c.height; cv.getContext("2d").drawImage(c, 0, 0); pv.append(cv);
+  }
+  box.append(row);
+  return box;
+}
+// everything this pet can do. It does these by itself; click one to see it right now
+const MOVE_NAMES = {"light": "Hold a flame", "circle": "Circle of flames", "stray": "Fetch a stray flame", "drift": "Drift about", "vanish": "Turn to flames", "lights": "Send up lights", "tails": "Nine tails", "sleeves": "Hands in sleeves", "show": "Show off", "throw": "Throwing stars", "zen": "Meditate", "fold": "Arms folded", "seals": "Hand signs", "roofs": "Rooftop run", "hide": "Hide in smoke", "cut": "Quick cut", "clones": "Shadow clones", "train": "Training", "win": "Victory pose", "laps": "Run laps", "oops": "Trip over", "dive": "Dive roll", "super": "Power up", "think": "Think", "kick": "Kick a pebble", "hips": "Hands on hips", "salute": "Salute", "patrol": "Patrol", "lowgrav": "Low gravity", "hop": "Little hop", "wish": "Make a wish", "stars": "Stargazing", "coin": "Flip a coin", "collar": "Pop the collar", "tip": "Polite nod", "deduce": "Solve a case", "tracks": "Follow tracks", "tail": "Tail a suspect", "rain": "Rainy night", "laugh": "Smug laugh", "hair": "Flip the hair", "bat": "Bat friend", "tea": "Tea time", "sigh": "Dramatic sigh", "flourish": "Flourish", "pout": "Pout", "waltz": "Waltz", "glide": "Glide", "mist": "Turn to bats", "moon": "Full moon", "doze": "Doze off", "sing": "Sing", "peace": "Peace sign", "heart": "Heart hands", "dance": "Dance", "spins": "Spins", "skips": "Skip along", "cartwheel": "Cartwheel", "concert": "Concert", "stir": "Stir a potion", "fizzle": "Spell gone wrong", "twirl": "Twirl", "errand": "Broom errand", "bumpy": "Bumpy flight", "levitate": "Levitate", "lose": "Rage quit", "lag": "Lag", "lines": "Speed lines", "loop": "Portal loop", "stalk": "Stalk", "bug": "Chase a bug", "snub": "Look away", "stretch": "Stretch", "flop": "Flop over", "butterfly": "Butterfly", "zoom": "Zoomies", "boo": "Boo!", "sniff": "Sniff around", "dig": "Dig", "roll": "Roll over", "shake": "Shake it off", "leaps": "Big leaps", "loot": "Find treasure", "ember": "Embers", "fly": "Fly", "binky": "Binky", "belly": "Belly slide", "calm": "Quiet moment", "splash": "Splash", "wheel": "Run on the spot", "ball": "Chase a ball", "brew": "Brew a potion", "halfway": "Give up halfway", "honk": "Honk", "fence": "Hop the fence", "gallop": "Gallop", "split": "Split in two", "reboot": "Reboot"};
+let movesOpen = false;
+function movesCard() { // one quiet line; open it to try things out
+  const me = window.PixelPet.resolve(s.species), W = window.Life, L = W && W.ACTS[me];
+  if (!L) return null;
+  const chip = (label, rare, why, payload) => { const b = h("button", { class: "mv" + (rare ? " rare" : ""), title: W.REASONS[why] + (rare ? " (rare)" : "") }, label); b.addEventListener("click", () => { if (T) T.event.emit("play-move", payload); }); return b; };
+  const row = h("div", { class: "mv-row" },
+    ...Object.entries(W.POSES[me] || {}).map(([n, p]) => chip(p[6], false, p[5].split(" ")[0], { pose: n })),
+    ...Object.entries(L).map(([act, [weight]]) => chip((act === "tail" && !PETS[me].person && "Chase own tail") || MOVE_NAMES[act] || act, weight <= 2, W.why(me, act)[0], { act })));
+  const box = h("details", { class: "friends moves" }, h("summary", {}, h("span", { class: "fr-head" }, "Moves"), h("span", { class: "mv-hint" }, "Click one to see it")), row);
+  box.open = movesOpen; box.addEventListener("toggle", () => { movesOpen = box.open; });
+  return box;
+}
 function petPicker() {
   const grid = h("div", { class: "pets" });
   const lockedGrid = h("div", { class: "pets" });
@@ -143,270 +200,550 @@ function petPicker() {
     const lk = lockOf(id), b = bondOf(id);
     const secret = !open && lk && lk.secret;
     const info = open
-      ? [b ? h("div", { class: "bond" }, h("span", {}, `♥ ${b.level} · ${b.title}`), bar((b.into / b.need) * 100, "pink")) : null]
-      : [h("div", { class: "bl" }, secret ? "🔒 Secret. Keep bonding with your pets…" : "🔒 " + howToUnlock(id)),
+      ? [b ? h("div", { class: "bond" }, h("span", {}, `Bond ${b.level} · ${b.title}`), bar((b.into / b.need) * 100, "pink")) : null]
+      : [h("div", { class: "bl" }, secret ? "Secret. Keep bonding with your pets." : howToUnlock(id)),
          !secret && lk && lk.need > 1 ? h("div", { class: "bond" }, h("span", {}, `${fmtHave(lk)}`), bar((lk.have / lk.need) * 100)) : null];
     const card = h("button", { class: "petcard" + (current === id ? " on" : "") + (open ? "" : " locked") + (def.legendary ? " legendary" : ""), title: open ? def.blurb : secret ? "Secret" : howToUnlock(id) },
-      pv, h("div", { class: "nm" }, open ? def.name : def.legendary ? "Legendary ???" : "???"), ...info.filter(Boolean));
-    const sp = window.PixelPet.create(pv, id);
-    sp.set({ mode: "sit" });
+      pv, h("div", { class: "nm" }, open ? nameOf(id) : def.legendary ? "Legendary ???" : "???"), ...info.filter(Boolean));
+    const sp = liveSprite(pv, id);
+    sp.set({ mode: open ? "sit" : "sit", eyes: "open" });
     if (!open) { card.disabled = true; lockedGrid.append(card); continue; }
     card.addEventListener("mouseenter", () => sp.set({ mode: "walk", eyes: "happy" }));
     card.addEventListener("mouseleave", () => sp.set({ mode: "sit", eyes: "open" }));
     card.addEventListener("click", () => {
-      const names = Object.values(PETS).map((p) => p.name).concat(["Bit", "Sprout"]);
-      const nameWasDefault = !s.pet_name || names.includes(s.pet_name);
-      set("species", id);
-      if (nameWasDefault) {
-        set("pet_name", def.name);
-        document.getElementById("pet-name").value = def.name;
-      }
+      bringOut(id);
       [...grid.children].forEach((c) => c.classList.toggle("on", c === card));
       renderHero();
+      refreshFriends(); // (every pet has its own)
     });
     grid.append(card);
   }
   const unlocked = Object.keys(PETS).filter(isUnlocked).length;
   const sec = h("section", { class: "sec" }, h("h2", {}, `Your pets · ${unlocked}/${Object.keys(PETS).length}`), grid);
   sec.append(h("div", { class: "card gap" },
-    row("Surprise me", "Start with a random pet (from the ones you've unlocked) every time Desk Pet opens.", toggle("random_pet"))));
-  if (lockedGrid.children.length) sec.append(h("h3", {}, "Still to unlock"), lockedGrid);
+    row("Surprise me", "A random unlocked pet each launch.", toggle("random_pet"))));
+  if (lockedGrid.children.length) sec.append(h("h3", {}, `Still to unlock · ${lockedGrid.children.length}`), lockedGrid);
   return sec;
 }
 
-// What each achievement is about, and exactly how to get it.
-const ACH_GROUPS = [
-  ["start", "Getting started"], ["make", "Making things"], ["hours", "Hours put in"],
-  ["habits", "Habits & streaks"], ["pet", "You & your pet"], ["friends", "Friends & collecting"], ["levels", "Levels"],
-];
-const ACH_INFO = {
-  hello: ["start", "Open Desk Pet. Done!"],
-  pet_10: ["pet", "Wiggle your mouse back and forth over your pet."],
-  pet_100: ["pet", "Wiggle your mouse back and forth over your pet."],
-  export_1: ["make", "Export a song, video or image. Your pet notices by itself."],
-  export_10: ["make", "Export a song, video or image. Your pet notices by itself."],
-  export_50: ["make", "Export a song, video or image. Your pet notices by itself."],
-  edit_10h: ["hours", "Time in Premiere, Resolve, After Effects, CapCut…"],
-  music_10h: ["hours", "Time in FL Studio, Ableton, Logic, GarageBand…"],
-  code_10h: ["hours", "Time in code editors, Godot, Unity, Xcode, terminals…"],
-  design_5h: ["hours", "Time in Photoshop, Figma, Blender, Procreate…"],
-  night_owl: ["habits", "Be working between 1 and 4 am."],
-  early_bird: ["habits", "Be working before 7 am."],
-  streak_3: ["habits", "Use your computer on days in a row."],
-  streak_7: ["habits", "Use your computer on days in a row."],
-  streak_30: ["habits", "Use your computer on days in a row."],
-  focus_1: ["habits", "Right-click your pet → Focus, and let the timer run out."],
-  focus_10: ["habits", "Right-click your pet → Focus, and let the timer run out."],
-  ai_1: ["pet", "Click your pet → AI recap (add a Claude key in General first)."],
-  surfer: ["pet", "Adventure level Curious or Explorer, or drop your pet on top of a window."],
-  climber: ["pet", "Adventure level Explorer, or let go of your pet at the edge of the screen."],
-  play_10: ["pet", "Right-click your pet → Play chase."],
-  visit_1: ["friends", "Right-click your pet → Invite a friend."],
-  visit_25: ["friends", "Right-click your pet → Invite a friend, or wait for drop-ins."],
-  bond_5: ["friends", "Bond grows while a pet is out with you. Keep one out a while."],
-  collector_5: ["friends", "Unlock 5 extra pets (see Up next)."],
-  level_5: ["levels", "Earn XP: see “How to earn XP” below."],
-  level_10: ["levels", "Earn XP: see “How to earn XP” below."],
+// ---------------------------------------------------------------- progress
+// Rewards: where you are, what comes next, and every badge with what it gives you.
+// Every badge is worth something you can use: a friend, something to wear, or a new celebration.
+const TIER_NAME = { common: "Common", rare: "Rare", epic: "Epic", legendary: "Legendary", secret: "Secret" };
+const TIER_COLOR = { common: "#cf8e4e", rare: "#5fa8e8", epic: "#8a6cf0", legendary: "#f6b53b", secret: "#9b7bff" };
+const HINTS = {
+  focus_1: "Right-click your pet, then Focus", focus_10: "Right-click your pet, then Focus", play_10: "Right-click your pet, then Play a game",
+  visit_1: "Right-click your pet, then Invite a friend", visit_25: "Right-click your pet, then Invite a friend", surfer: "Set Adventure to Curious in Settings",
+  climber: "Set Adventure to Explorer in Settings", ai_1: "Click your pet, then AI",
 };
-const HOUR_GOALS = new Set(["edit_10h", "music_10h", "code_10h", "design_5h"]);
-const LEVEL_TITLES = [[20, "Legend"], [12, "Master"], [8, "Pro"], [5, "Maker"], [3, "Apprentice"], [1, "Sprout"]];
-const levelTitle = (l) => LEVEL_TITLES.find(([n]) => l >= n)[1];
-let achFilter = "all";
-
-// "3.5 / 10 h", "6 / 10"
-function meterText(id, have, need, unit = "") {
-  if (HOUR_GOALS.has(id) || unit === "h") {
-    const hh = (x) => { const v = x / 3600; return v >= 10 || v === Math.floor(v) ? String(Math.floor(v)) : v.toFixed(1); };
-    return `${hh(have)} / ${hh(need)} h`;
-  }
-  return `${have.toLocaleString()} / ${need.toLocaleString()}`;
+const hoursOf = (x) => { const v = x / 3600; return v >= 10 || v === Math.floor(v) ? String(Math.floor(v)) : v.toFixed(1); };
+function meterText(id, have, need) {
+  if (/_\d+h$/.test(id)) return `${hoursOf(have)} of ${hoursOf(need)} hours`;
+  if (/^streak_/.test(id)) return `${have} of ${need} days`;
+  if (/^level_/.test(id)) return `Level ${have} of ${need}`;
+  return `${have} of ${need}`;
 }
-function meter(have, need, cls = "") {
+// "150 pets" and the like, said as something to do
+function plainHow(how) {
+  const n = (how.match(/\d+/) || [""])[0];
+  if (/^\d+ pets$/.test(how)) return `Pet your pet ${n} times`;
+  if (/focus sessions$/.test(how)) return `Finish ${n} focus sessions`;
+  if (/things you finished$/.test(how)) return `Finish ${n} songs, videos or images`;
+  if (/hours of coding/.test(how)) return `Code or build games for ${n} hours`;
+  if (/hours with Desk Pet$/.test(how)) return `Spend ${n} hours with Desk Pet`;
+  if (/-day streak$/.test(how)) return `Use your computer ${n} days in a row`;
+  return how;
+}
+const badgeImg = (art) => h("img", { alt: "", src: window.PixelPet.badge(art || "star") });
+function badgeFrame(a, size = "") {
+  if (a.secret && !a.unlocked) return h("div", { class: "bf hidden-secret " + size }, "?");
+  return h("div", { class: `bf t-${a.tier} ${a.unlocked ? "" : "locked"} ${size}` }, badgeImg(a.art));
+}
+const niceDate = (d) => { if (!d) return "Earned"; const t = new Date(d + "T12:00:00"); return isNaN(t) ? "Earned" : t.toLocaleDateString(undefined, { month: "short", day: "numeric" }); };
+function meter(have, need, color) {
   const pct = need ? Math.max(0, Math.min(100, (have / need) * 100)) : 0;
-  return h("div", { class: "meter " + cls }, h("span", { style: `width:${pct}%` }));
+  return h("div", { class: "pmeter" }, h("span", { style: `width:${pct}%;background:${color || "var(--on)"}` }));
 }
-function petThumb(id, locked) {
-  const c = window.PixelPet.render(window.PixelPet.resolve(id), { mode: "front", phase: 1, tail: 0, eyes: "happy" });
-  return h("img", { class: "pthumb" + (locked ? " locked" : ""), alt: "", src: c.toDataURL() });
+// a celebration: its picture, and (when you pick it) the real thing going off around it, once
+function partyPic(id, px) {
+  const box = h("div", { class: "rw-party", style: `width:${px}px;height:${px}px` }, h("img", { alt: "", src: window.Cosmetics.partyIcon(id) }));
+  box.play = () => fxOn(box, id);
+  return box;
 }
-const petName = (id) => (PETS[id] && PETS[id].name) || id;
+function fxOn(box, id) { if (box.querySelector("canvas.fx")) return; const D = window.Fx.DEF[id], cv = h("canvas", { class: "fx" }), g = cv.getContext("2d"), t0 = performance.now(); cv.width = D.w; cv.height = D.h + 8; box.append(cv);
+    (function tick() { const t = (performance.now() - t0) / D.ms; if (t >= 1 || !cv.isConnected) return cv.remove(); g.clearRect(0, 0, cv.width, cv.height); D.draw(window.Fx.pen(g, D.w / 2, D.h), t, { u: 1 }); requestAnimationFrame(tick); })(); }
+function rewardPic(r, px = 48) {
+  if (r.type === "pet") return h("img", { alt: "", style: `width:${px}px;height:${px}px`, src: window.PixelPet.render(r.id, { mode: "front", phase: 1, tail: 0, eyes: "happy" }).toDataURL() });
+  if (r.type === "wear") return window.PixelPet.wearIcon(r.slot, r.id, px, px, window.PixelPet.resolve(s.species)) || h("span");
+  return partyPic(r.id, px);
+}
+const listed = (names) => (names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1]);
+const petDone = (id) => { const p = lockOf(id); return !p || p.unlocked; };
+const usingReward = (r) => (r.type === "pet" ? window.PixelPet.resolve(s.species) === r.id : r.type === "party" ? (s.celebration || "confetti") === r.id : (window.Cosmetics.outfitOf(s, window.PixelPet.resolve(s.species))[r.slot] || "") === r.id);
+function useReward(r) {
+  if (r.type === "party") set("celebration", r.id);
+  else if (r.type === "wear") { const id = window.PixelPet.resolve(s.species); setOutfit(id, r.slot, usingReward(r) ? "" : r.id); }
+  else { bringOut(r.id); refreshFriends(); }
+  renderHero(); refreshWardrobe(); refreshRewards();
+}
+const refreshRewards = () => { const p = document.getElementById("panel-progress"), sec = p && progressSection(); if (sec) p.replaceChildren(sec); };
+
+// ---- opening a present: it shakes, it bursts, and your pet is standing there wearing what was inside
+function openPresent() {
+  const C = window.Cosmetics, dlg = h("dialog", { class: "bdg gfd", "aria-label": "A present", tabindex: "-1", autofocus: true }), body = h("div", { class: "gfd-in" });
+  dlg.append(h("button", { class: "bdg-x", "aria-label": "Close", onclick: () => dlg.close() }, "×"), body);
+  let sp = null; const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const next = () => {
+    const g = C.openGift(s, prog.level); if (!g) return dlg.close();
+    if (sp) { sp.destroy(); sp = null; }
+    for (const [k, v] of Object.entries(g.save)) set(k, v);
+    const box = h("div", { class: "gfd-box" }, h("img", { alt: "", src: C.presentPic() }));
+    body.replaceChildren(box, h("h3", { class: "gfd-wait" }, "What's inside?"));
+    setTimeout(() => { if (!dlg.isConnected) return;
+      const r = g.reward, id = curPet(), stage = h("div", { class: "gfd-pet" }), left = C.waiting(s, prog.level), o = { ...C.outfitOf(s, id), color: r.id };
+      const wear = Object.entries(o).filter(([, v]) => v).map(([k, v]) => k + ":" + v).join(",");
+      const on = h("button", { class: "btn primary" }, "Put it on"); on.addEventListener("click", () => { if (!usingReward(r)) useReward(r); on.textContent = "Wearing it"; on.disabled = true; });
+      const more = left ? h("button", { class: "btn", onclick: next }, `Open the next one (${left})`) : h("button", { class: "btn", onclick: () => dlg.close() }, "Done");
+      body.replaceChildren(stage, h("h3", {}, r.name), h("p", {}, "A new color. It works on every pet."), h("div", { class: "gfd-b" }, on, more));
+      sp = liveSprite(stage, id); sp.set({ species: id, mode: "front", eyes: "love", wear }); fxOn(stage, "burst"); on.focus();
+    }, calm ? 0 : 950);
+  };
+  dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
+  dlg.addEventListener("close", () => { if (sp) sp.destroy(); dlg.remove(); refreshRewards(); refreshWardrobe(); });
+  document.body.append(dlg); dlg.showModal(); next();
+}
+
+// one badge, up close: how you get it, and what you get
+function openBadge(a) {
+  const hidden = a.secret && !a.unlocked, L = window.Cosmetics.gives(a.id), dlg = h("dialog", { class: "bdg", "aria-label": hidden ? "Secret badge" : a.name, tabindex: "-1", autofocus: true });
+  const close = () => dlg.close(), gifts = h("div", { class: "bdg-gifts" });
+  const draw = () => gifts.replaceChildren(...L.map((r) => {
+    const mine = a.unlocked && (r.type !== "pet" || petDone(r.id)), on = mine && usingReward(r), fits = r.type !== "wear" || window.PixelPet.fits(window.PixelPet.resolve(s.species), r.slot, r.id), pic = rewardPic(r, 56);
+    const b = mine ? h("button", { class: "btn" + (on ? " on" : "") }, r.type === "pet" ? (on ? "Out now" : "Bring out") : r.type === "party" ? (on ? "In use" : "Use it") : on ? "Take off" : "Put on") : null;
+    if (b) { b.disabled = !fits || (on && r.type !== "wear"); if (!fits) b.textContent = "Doesn't fit"; b.addEventListener("click", () => { useReward(r); draw(); }); }
+    if (pic.play && mine) requestAnimationFrame(pic.play);
+    return h("div", { class: "bdg-gift" + (mine ? "" : " wait") }, h("div", { class: "bdg-pic" }, pic), h("b", {}, r.name), h("span", {}, r.slot === "color" ? "Color" : { pet: "New friend", party: "Celebration", wear: "To wear" }[r.type]), b);
+  }));
+  draw();
+  dlg.append(...[h("button", { class: "bdg-x", "aria-label": "Close", onclick: close }, "×"), badgeFrame(a, "big"),
+    h("h3", {}, hidden ? "A secret" : a.name), h("p", {}, hidden ? "You'll find out when you stumble on it." : a.desc),
+    a.unlocked ? h("span", { class: `bdg-tier tier-${a.tier}` }, `${TIER_NAME[a.tier]} · ${niceDate(a.earned)}`) : null,
+    !a.unlocked && !hidden && a.need > 1 ? h("div", { class: "bdg-bar" }, meter(a.have || 0, a.need, TIER_COLOR[a.tier]), h("span", {}, meterText(a.id, a.have || 0, a.need))) : null,
+    !a.unlocked && !hidden && HINTS[a.id] ? h("p", { class: "bdg-hint" }, HINTS[a.id]) : null,
+    hidden ? null : h("div", { class: "bdg-t" }, a.unlocked ? "What you got" : "What you'll get"), hidden ? null : gifts].filter(Boolean));
+  dlg.addEventListener("click", (e) => { if (e.target === dlg) close(); }); dlg.addEventListener("close", () => dlg.remove());
+  document.body.append(dlg); dlg.showModal(); dlg.focus();
+}
 
 function progressSection() {
   if (!prog) return null;
-  const achs = prog.achievements || [];
-  const got = achs.filter((a) => a.unlocked).length;
-  const cnt = prog.counters || {};
-  const worked = ["sec_editing", "sec_music", "sec_design", "sec_coding"].reduce((t, k) => t + (cnt[k] || 0), 0);
-  const extra = prog.pets || [];
-  const starters = Object.keys(PETS).filter((id) => !extra.some((p) => p.id === id)).length;
-  const petsHave = starters + extra.filter((p) => p.unlocked).length, petsAll = starters + extra.length;
-  const pct = Math.round((prog.into / prog.need) * 100);
+  const C = window.Cosmetics, achs = prog.achievements || [], got = achs.filter((a) => a.unlocked), pets = prog.pets || [], active = window.PixelPet.resolve(s.species);
 
-  // ---- the hero: level, title, XP bar, the next reward
-  const nextReward = extra.filter((p) => !p.unlocked && /^Reach level \d+$/.test(p.how)).sort((a, b) => a.need - b.need)[0];
-  const hero = h("div", { class: "pg-hero" },
-    h("div", { class: "lvbadge big" }, h("small", {}, "LEVEL"), String(prog.level)),
-    h("div", { class: "lvtxt" },
-      h("div", { class: "pg-title" }, levelTitle(prog.level)),
-      h("div", { class: "pg-xpline" }, h("b", {}, `${prog.into.toLocaleString()} / ${prog.need.toLocaleString()} XP`), h("span", {}, `${(prog.need - prog.into).toLocaleString()} to level ${prog.level + 1}`)),
-      meter(prog.into, prog.need, "xp"),
-      nextReward ? h("div", { class: "pg-next" }, petThumb(nextReward.id, true), h("span", {}, `Level ${nextReward.need} unlocks `, h("b", {}, petName(nextReward.id)))) : null));
-  void pct;
+  // ---- your rank, how far to the next level, and the two things coming up
+  const rank = C.rankOf(prog.level), after = C.nextRank(prog.level), gift = C.nextGift(prog.level), left = C.waiting(s, prog.level), coat = rank && window.PixelPet.coat(rank.id);
+  const soon = [gift ? [gift, "A present", C.presentPic()] : null, after ? [after.level, after.name, C.medalPic(after.id)] : null].filter(Boolean).sort((a, b) => a[0] - b[0]);
+  const head = h("div", { class: "ppanel rk-head", style: coat ? `--r1:${coat.main[0]};--r2:${coat.main[1]}` : "" },
+    h("img", { class: "rk-medal", alt: "", src: C.medalPic(rank ? rank.id : "none") }),
+    h("div", { class: "rk-t" },
+      h("div", { class: "rk-row" }, h("b", {}, rank ? rank.name : "No rank yet"), h("span", {}, `Level ${prog.level}`)),
+      meter(prog.into, prog.need, "linear-gradient(90deg, var(--r2, var(--accent)), var(--r1, var(--accent2)))"),
+      h("div", { class: "rk-sub" }, `${(prog.need - prog.into).toLocaleString()} XP to level ${prog.level + 1}. You earn it by making things and playing with your pet.`)),
+    soon.length ? h("div", { class: "rk-soon" }, soon.map(([l, name, pic]) => h("div", {}, h("img", { alt: "", src: pic }), h("span", {}, h("b", {}, name), h("em", {}, `at level ${l}`))))) : null);
+  const box = left ? h("button", { class: "ppanel gf", onclick: openPresent }, h("img", { alt: "", src: C.presentPic() }),
+    h("span", { class: "gf-t" }, h("b", {}, left === 1 ? "You have a present" : `You have ${left} presents`), h("span", {}, "Your pet brings you one every second level.")), h("span", { class: "btn primary" }, "Open")) : null;
 
-  // ---- stat tiles
-  const tile = (icon, big, small) => h("div", { class: "pg-stat" }, h("div", { class: "pi" }, icon), h("div", { class: "pv" }, big), h("div", { class: "pl" }, small));
-  const stats = h("div", { class: "pg-stats" },
-    tile("🔥", `${prog.streak || 0}`, `day streak · best ${prog.best_streak || 0}`),
-    tile("🏆", `${got}/${achs.length}`, "achievements"),
-    tile("🐾", `${petsHave}/${petsAll}`, "pets unlocked"),
-    tile("📦", `${(cnt.exports || 0).toLocaleString()}`, "things finished"),
-    tile("⏱", `${Math.floor(worked / 3600)}h`, "of real work"));
+  // ---- the ranks: each one is a shiny coat your pets can wear
+  const ranks = h("div", { class: "ppanel rks" }, C.RANKS.map((r) => { const have = prog.level >= r.level, on = have && usingReward(r.reward);
+    const b = h("button", { class: "rk" + (have ? " have" : "") + (on ? " on" : "") + (rank && r.id === rank.id ? " now" : ""), title: have ? (on ? "Take it off" : `Wear ${r.name}`) : `Reach level ${r.level}` },
+      h("span", { class: "rk-pic" }, rewardPic(r.reward, 60), h("img", { alt: "", src: C.medalPic(r.id) })), h("b", {}, r.name), h("span", {}, on ? "Wearing" : have ? "Yours" : `Level ${r.level}`));
+    if (have) b.addEventListener("click", () => useReward(r.reward)); else b.disabled = true; return b; }));
 
-  // ---- up next: whatever you're closest to (achievements + pets)
-  const goals = [
-    ...achs.filter((a) => !a.unlocked && a.need > 0 && !/^level_/.test(a.id)).map((a) => ({
-      kind: "ach", id: a.id, icon: a.icon, name: a.name, tip: (ACH_INFO[a.id] || [])[1] || a.desc, have: a.have || 0, need: a.need || 1,
-      reward: `+${a.xp} XP`,
-    })),
-    ...extra.filter((p) => !p.unlocked && !p.secret).map((p) => ({
-      kind: "pet", id: p.id, name: `Unlock ${petName(p.id)}`, tip: p.how, have: p.have || 0, need: p.need || 1,
-      reward: "New pet", unit: /hours/.test(p.how) ? "h" : "",
-    })),
-  ].map((g) => ({ ...g, ratio: g.have / g.need }))
-    .sort((a, b) => b.ratio - a.ratio || a.need - b.need)
-    .slice(0, 3);
-  const upNext = h("div", { class: "pg-next-list" }, goals.length ? goals.map((g) =>
-    h("div", { class: "pg-goal" },
-      h("div", { class: "gi" }, g.kind === "pet" ? petThumb(g.id, true) : h("span", {}, g.icon)),
-      h("div", { class: "gt" },
-        h("div", { class: "gn" }, g.name, h("span", { class: "chip" + (g.kind === "pet" ? " pink" : "") }, g.reward)),
-        h("div", { class: "gd" }, g.tip),
-        h("div", { class: "grow" }, meter(g.have, g.need, g.kind === "pet" ? "pink" : ""), h("span", { class: "gm" }, meterText(g.id, g.have, g.need, g.unit))))))
-    : h("div", { class: "empty" }, "You've done it all. Legend. 👑"));
+  // ---- next up: the three things you're closest to, shown as what you'll get
+  const taken = new Set(Object.values(C.FRIENDS)), goals = [];
+  for (const a of achs) if (!a.unlocked && !a.secret && a.need > 0) goals.push({ L: C.gives(a.id), how: a.desc, r: (a.have || 0) / a.need, have: a.have || 0, need: a.need, text: a.need > 1 ? meterText(a.id, a.have || 0, a.need) : HINTS[a.id] || "Not yet", color: TIER_COLOR[a.tier], open: () => openBadge(a) });
+  for (const p of pets) if (!p.unlocked && !p.secret && !taken.has(p.id) && PETS[p.id] && !/level/.test(p.how)) goals.push({ L: [{ type: "pet", id: p.id, name: PETS[p.id].name }], how: plainHow(p.how), r: p.have / p.need, have: p.have, need: p.need, text: /hours/.test(p.how) ? `${hoursOf(p.have)} of ${hoursOf(p.need)} hours` : /streak/.test(p.how) ? `${p.have} of ${p.need} days` : `${p.have} of ${p.need}`, color: "#38b874" });
+  const next = goals.filter((g) => g.L.length).sort((a, b) => b.r - a.r).slice(0, 3);
+  const up = h("div", { class: "ppanel nx" }, next.map((g) => h(g.open ? "button" : "div", { class: "nx-row", ...(g.open ? { onclick: g.open } : {}) },
+    h("div", { class: "nx-pic" }, rewardPic(g.L[0], 52)),
+    h("div", { class: "nx-t" }, h("b", {}, listed(g.L.map((r) => r.name + (r.slot === "color" ? " color" : "")))), h("span", {}, g.how), h("div", { class: "nx-bar" }, meter(g.have, g.need, g.color), h("em", {}, g.text))))));
 
-  // ---- how XP works
-  const xp = (what, amount, note) => h("div", { class: "xprow" }, h("span", { class: "xw" }, what, note ? h("small", {}, note) : null), h("span", { class: "xa" }, amount));
-  const xpGuide = h("div", { class: "card xpguide" },
-    xp("Creating (editing, music, design, code)", "2 XP / min", "counts double"),
-    xp("Gaming", "1 XP / min"),
-    xp("Finishing a song, video or image", "+40 XP"),
-    xp("Finishing a focus session", "+30 XP"),
-    xp("Your first hello each day", "+20 XP", "keeps your streak going"),
-    xp("A friend visiting", "+8 XP"),
-    xp("Playing chase · AI recap", "+3 · +5 XP"),
-    xp("Petting your pet", "+2 XP", "first 20 a day"),
-    xp("Every achievement", "bonus XP", "shown on each one"),
-    h("div", { class: "xpfoot" }, "Watching, browsing and music in the background count as time together, but don't level you up. Whatever pet is out earns the same XP as bond."));
+  // ---- the collection: yours first (newest first), then what's closest, secrets last
+  const fresh = (a) => a.unlocked && a.earned && Date.now() - new Date(a.earned + "T12:00:00") < 3 * 864e5;
+  const sorted = [...[...got].sort((a, b) => String(b.earned).localeCompare(String(a.earned))), ...achs.filter((a) => !a.unlocked && !a.secret).sort((a, b) => (b.have || 0) / (b.need || 1) - (a.have || 0) / (a.need || 1)), ...achs.filter((a) => !a.unlocked && a.secret)];
+  const all = h("div", { class: "ppanel bx" }, sorted.map((a) => { const hidden = a.secret && !a.unlocked, L = hidden ? [] : C.gives(a.id);
+    return h("button", { class: "bx-c" + (a.unlocked ? " got" : ""), onclick: () => openBadge(a), "aria-label": hidden ? "Secret badge" : `${a.name}. ${a.unlocked ? "Earned" : a.desc}` },
+      h("div", { class: "bx-f" }, badgeFrame(a), fresh(a) ? h("span", { class: "bx-new" }, "New") : null, L.length && !a.unlocked ? h("span", { class: "bx-gift" }, rewardPic(L[0], 22)) : null),
+      h("span", { class: "bx-n" }, hidden ? "Secret" : a.name), !a.unlocked && !hidden && a.need > 1 ? meter(a.have || 0, a.need, TIER_COLOR[a.tier]) : null); }));
 
-  // ---- achievements, grouped, with a filter
-  const grid = h("div", {});
-  const counts = { all: achs.length, todo: achs.length - got, done: got };
-  const filter = h("div", { class: "seg pg-filter" }, [["all", "All"], ["todo", "To do"], ["done", "Earned"]].map(([v, l]) => {
-    const b = h("button", { class: achFilter === v ? "on" : "" }, `${l} · ${counts[v]}`);
-    b.addEventListener("click", () => { achFilter = v; [...filter.children].forEach((c) => c.classList.toggle("on", c === b)); drawGrid(); });
-    return b;
-  }));
-  const drawGrid = () => {
-    grid.replaceChildren();
-    for (const [gid, gname] of ACH_GROUPS) {
-      const list = achs.filter((a) => ((ACH_INFO[a.id] || ["start"])[0] === gid) && (achFilter === "all" || (achFilter === "done") === a.unlocked));
-      if (!list.length) continue;
-      const done = list.filter((a) => a.unlocked).length;
-      grid.append(h("div", { class: "pg-group" }, h("span", {}, gname), h("span", { class: "gc" }, `${done}/${list.length}`)));
-      grid.append(h("div", { class: "achs" }, list.map((a) => {
-        const tip = (ACH_INFO[a.id] || [])[1] || "";
-        const need = a.need || 1, have = a.unlocked ? need : a.have || 0;
-        return h("div", { class: "ach" + (a.unlocked ? " got" : "") + (!a.unlocked && have > 0 ? " started" : ""), title: tip },
-          a.unlocked ? h("div", { class: "badge-done" }, "✓") : null,
-          h("div", { class: "ai" }, a.icon),
-          h("div", { class: "an" }, a.name),
-          h("div", { class: "ad" }, a.desc),
-          a.unlocked ? h("div", { class: "ar" }, `+${a.xp || 0} XP earned`)
-            : h("div", { class: "aprog" }, need > 1 ? meter(have, need) : null, h("div", { class: "ah" }, need > 1 ? meterText(a.id, have, need) : tip)));
-      })));
-    }
-    if (!grid.children.length) grid.append(h("div", { class: "empty" }, achFilter === "done" ? "Nothing yet. Your first one is close!" : "All done! 🎉"));
-  };
-  drawGrid();
-
-  return h("section", { class: "sec" }, h("h2", {}, "Your progress"),
-    h("div", { class: "card" }, h("div", { class: "row stack" }, hero)),
-    stats,
-    h("h3", {}, "Up next"), upNext,
-    h("div", { class: "pg-achhead" }, h("h3", {}, `Achievements · ${got}/${achs.length}`), filter), grid,
-    h("h3", {}, "How to earn XP"), xpGuide);
+  return h("section", { class: "sec pg" }, head, box,
+    h("div", { class: "pg-h" }, h("h3", {}, "Ranks"), h("span", {}, "Every rank is a shiny color for your pets")), ranks,
+    next.length ? h("div", { class: "pg-h" }, h("h3", {}, "Next up")) : null, next.length ? up : null,
+    h("div", { class: "pg-h" }, h("h3", {}, "Badges"), h("span", {}, `${got.length} of ${achs.length}`)), all);
 }
 
+
+// ---------------------------------------------------------------- activity
+// Everything you've done, at a glance: totals, a day-by-day chart, where the time went,
+// when you work, your top projects and apps, and every file you finished (click to see it).
+const CATS = {
+  editing: ["Editing", "#8a6cf6"], music: ["Music", "#ff8a3d"], design: ["Design", "#f2508f"], coding: ["Code & game dev", "#38b874"],
+  gaming: ["Gaming", "#f2c13d"], browsing: ["Browsing", "#4aa3df"], chatting: ["Chatting", "#9aa0b5"], listening: ["Listening", "#2fc4c4"],
+  watching: ["Watching", "#ff7a59"], reading: ["Reading", "#8fb573"], other: ["Other", "#c9bfa8"],
+};
+const catOf = (c) => CATS[c] || CATS.other;
+const dur = (s) => { const m = Math.round(s / 60); if (m < 60) return `${m}m`; const h = Math.floor(m / 60); return h >= 100 ? `${h}h` : `${h}h ${String(m % 60).padStart(2, "0")}m`; };
+const dayLabel = (d, long) => { const t = new Date(d + "T12:00:00"); return t.toLocaleDateString(undefined, long ? { weekday: "short", month: "short", day: "numeric" } : { month: "short", day: "numeric" }); };
+let actRange = (() => { try { return Number(localStorage.getItem("dp-act-range")) || 7; } catch { return 7; } })();
+function activitySection() {
+  const sec = h("section", { class: "sec act" });
+  const body = h("div", { class: "act-body" }, h("div", { class: "empty" }, "Loading…"));
+  const rng = h("div", { class: "seg" });
+  for (const [v, l] of [[7, "7 days"], [30, "30 days"], [0, "All time"]]) {
+    const b = h("button", { class: v === actRange ? "on" : "" }, l);
+    b.addEventListener("click", () => { actRange = v; try { localStorage.setItem("dp-act-range", String(v)); } catch {} [...rng.children].forEach((c) => c.classList.toggle("on", c === b)); load(); });
+    rng.append(b);
+  }
+  sec.append(h("div", { class: "act-top" }, h("h2", {}, "Activity"), rng), body);
+  const load = async () => {
+    let H = null;
+    try { H = await invoke("get_history", { days: actRange }); } catch {}
+    body.replaceChildren(...(H ? activityBody(H) : [h("div", { class: "empty" }, "Your activity shows up here once Desk Pet is running.")]));
+  };
+  load();
+  return sec;
+}
+// "21:14" the way this computer writes the time
+function clockOf(t) {
+  const m = String(t || "").match(/^(\d\d):(\d\d)$/); if (!m) return t || "";
+  const d = new Date(); d.setHours(+m[1], +m[2], 0, 0);
+  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+function activityBody(H) {
+  if (!H.total_seconds) return [h("div", { class: "card act-empty" }, h("b", {}, "Nothing here yet"), h("span", {}, "Work, play or create something and it'll show up here."))];
+  const days = H.days, act = Math.max(1, H.active_days);
+  // ---- the numbers
+  const stats = h("div", { class: "act-stats" },
+    stat(dur(H.total_seconds), "Total time"),
+    stat(dur(H.total_seconds / act), "A typical day"),
+    stat(`${H.active_days}`, H.active_days === 1 ? "Active day" : "Active days"),
+    stat(`${H.finished_total ?? H.finished.length}`, "Things finished"));
+  // ---- day by day (weeks once the range gets long, months once it's more than a year)
+  let bars = days.map((d) => ({ label: dayLabel(d.date, true), short: dayLabel(d.date), seconds: d.seconds, cats: d.by_category }));
+  let unit = "day";
+  if (bars.length > 400) {
+    unit = "month"; const by = new Map();
+    for (const d of days) {
+      const k = d.date.slice(0, 7); if (!by.has(k)) by.set(k, { seconds: 0, cats: {} });
+      const m = by.get(k); m.seconds += d.seconds; for (const c of d.by_category) m.cats[c.name] = (m.cats[c.name] || 0) + c.seconds;
+    }
+    const name = (k, month) => new Date(k + "-15T12:00:00").toLocaleDateString(undefined, { month, year: "numeric" });
+    bars = [...by].map(([k, m]) => ({ label: name(k, "long"), short: name(k, "short"), seconds: m.seconds, cats: Object.entries(m.cats).map(([name, seconds]) => ({ name, seconds })) }));
+  } else if (bars.length > 45) {
+    unit = "week"; const wk = [];
+    for (let i = 0; i < days.length; i += 7) {
+      const chunk = days.slice(i, i + 7), cats = {};
+      for (const d of chunk) for (const c of d.by_category) cats[c.name] = (cats[c.name] || 0) + c.seconds;
+      wk.push({ label: `Week of ${dayLabel(chunk[0].date)}`, short: dayLabel(chunk[0].date), seconds: chunk.reduce((t, d) => t + d.seconds, 0), cats: Object.entries(cats).map(([name, seconds]) => ({ name, seconds })) });
+    }
+    bars = wk;
+  }
+  const max = Math.max(...bars.map((b) => b.seconds), 60);
+  const chart = h("div", { class: "act-chart", style: `--n:${bars.length}` });
+  for (const b of bars) {
+    const col = h("div", { class: "act-col" });
+    // on a color: just that one thing. Above the bar: just the day's total.
+    tip(col, (on) => {
+      const c = on && on.cat;
+      if (!c) return [h("b", {}, b.label), h("div", { class: "tip-total" }, b.seconds ? dur(b.seconds) : "Nothing tracked")];
+      const pct = Math.round((c.seconds / b.seconds) * 100);
+      return [h("b", { class: "tip-cat" }, h("i", { style: `background:${catOf(c.name)[1]}` }), catOf(c.name)[0]), h("div", { class: "tip-total" }, dur(c.seconds)),
+        h("small", {}, `${pct < 1 ? "Under 1" : pct}% of ${b.label}`)];
+    });
+    const stack = h("div", { class: "act-stack", style: `height:${(b.seconds / max) * 100}%` });
+    for (const c of [...b.cats].sort((x, y) => y.seconds - x.seconds)) { const seg = h("span", { style: `flex:${c.seconds};background:${catOf(c.name)[1]}` }); seg.cat = c; stack.append(seg); }
+    col.append(stack);
+    chart.append(col);
+  }
+  const axis = days.length <= 7 ? h("div", { class: "act-axis each" }, ...days.map((d, i) => h("span", {}, i === days.length - 1 ? "Today" : new Date(d.date + "T12:00:00").toLocaleDateString(undefined, { weekday: "short" }))))
+    : h("div", { class: "act-axis" }, h("span", {}, bars[0].short), bars.length > 2 ? h("span", {}, bars[Math.floor(bars.length / 2)].short) : null, h("span", {}, unit === "month" ? "This month" : unit === "week" ? "This week" : "Today"));
+  const chartCard = h("div", { class: "card act-card" }, h("div", { class: "act-h" }, h("b", {}, unit === "month" ? "Month by month" : unit === "week" ? "Week by week" : "Day by day"), h("span", {}, `Best ${unit}: ${dur(max)}`)), chart, axis);
+  // ---- where the time went
+  const catList = h("div", { class: "act-cats" });
+  for (const c of H.by_category.filter((c) => c.seconds >= 60)) {
+    const [label, color] = catOf(c.name), pct = Math.round((c.seconds / H.total_seconds) * 100);
+    catList.append(tip(h("div", { class: "act-cat" }, h("span", { class: "act-cn" }, h("i", { style: `background:${color}` }), label), h("span", { class: "act-cbar" }, h("span", { style: `width:${Math.max(2, pct)}%;background:${color}` })), h("span", { class: "act-ct" }, dur(c.seconds))), () => [h("b", {}, label), h("div", { class: "tip-total" }, dur(c.seconds)), h("small", {}, `${pct}% of all your time`)]));
+  }
+  // ---- when you work
+  const hmax = Math.max(...H.hours, 1), peak = H.hours.indexOf(Math.max(...H.hours));
+  const clock = h("div", { class: "act-hours" });
+  const ampm = (i) => (i === 0 ? "12am" : i < 12 ? `${i}am` : i === 12 ? "12pm" : `${i - 12}pm`);
+  const hoursTotal = H.hours.reduce((t, v) => t + v, 0) || 1;
+  H.hours.forEach((s, i) => { const bar = h("span", { style: `height:${Math.max(3, (s / hmax) * 100)}%`, class: s ? "" : "z" }); tip(bar, () => [h("b", {}, `${ampm(i)} – ${ampm((i + 1) % 24)}`), h("div", { class: "tip-total" }, s ? dur(s) : "Nothing"), s ? h("small", {}, `${Math.round((s / hoursTotal) * 100)}% of your time`) : null]); clock.append(bar); });
+  const twoUp = h("div", { class: "act-two" },
+    h("div", { class: "card act-card" }, h("div", { class: "act-h" }, h("b", {}, "Where your time went")), catList),
+    h("div", { class: "card act-card" }, h("div", { class: "act-h" }, h("b", {}, "When you work"), H.hours.some(Boolean) ? h("span", {}, `Busiest around ${ampm(peak)}`) : null), clock,
+      h("div", { class: "act-axis" }, h("span", {}, "12am"), h("span", {}, "6am"), h("span", {}, "12pm"), h("span", {}, "6pm"), h("span", {}, "12am"))));
+  // ---- top projects and apps
+  const list = (title, items, sub) => h("div", { class: "card act-card" }, h("div", { class: "act-h" }, h("b", {}, title)),
+    items.length ? h("div", { class: "act-list" }, items.slice(0, 8).map((it, i) => h("div", { class: "act-row" },
+      h("span", { class: "act-rank" }, String(i + 1)), h("i", { class: "act-dot", style: `background:${catOf(it.category)[1]}` }),
+      h("span", { class: "act-name" }, it.name, sub && it.app && it.app !== it.name ? h("small", {}, it.app) : null), h("span", { class: "act-t" }, dur(it.seconds)))))
+      : h("div", { class: "empty" }, "Nothing yet"));
+  const lists = h("div", { class: "act-two" }, list("Top projects", H.by_project, true), list("Top apps", H.by_app, false));
+  // ---- finished work
+  const fin = h("div", { class: "card act-card" }, h("div", { class: "act-h" }, h("b", {}, "Finished work"), H.finished.length ? h("span", {}, "Click one to see the file") : null));
+  if (!H.finished.length) fin.append(h("div", { class: "empty" }, "Songs, videos and images you finish show up here."));
+  else {
+    const fl = h("div", { class: "act-list" });
+    for (const f of H.finished.slice(0, 40)) {
+      const kind = /video/i.test(f.kind) ? ["Video", "#8a6cf6"] : /song|audio/i.test(f.kind) ? ["Song", "#ff8a3d"] : ["Image", "#f2508f"];
+      const app = (f.kind.match(/ in (.+)$/) || [])[1] || "";
+      const row = h("button", { class: "act-row act-file", title: "Show the file" },
+        h("span", { class: "act-kind", style: `background:${kind[1]}` }, kind[0]),
+        h("span", { class: "act-name" }, f.name, h("small", {}, [app, f.size].filter(Boolean).join(" · "))),
+        h("span", { class: "act-t" }, `${dayLabel(f.date)} · ${clockOf(f.time)}`));
+      row.addEventListener("click", () => {
+        if (DEMO) return;
+        (f.path ? invoke("reveal_file", { path: f.path }) : invoke("reveal_named", { name: f.name })).catch((e) => { row.classList.add("missing"); row.title = String(e).includes("moved") ? "Moved: opened the folder it was in" : "Can't find this file anymore"; });
+      });
+      fl.append(row);
+    }
+    fin.append(fl);
+  }
+  const since = H.first_date ? h("p", { class: "note" }, `Desk Pet has been keeping track since ${dayLabel(H.first_date, true)}. It all stays on this computer.`) : null;
+  return [stats, chartCard, twoUp, lists, fin, since];
+}
+const stat = (v, l) => h("div", { class: "card act-stat" }, h("b", {}, v), h("span", {}, l));
+// one floating info card for the charts: shows up right away and follows the mouse
+let tipEl = null;
+function tip(el, content) {
+  let on = null; // the exact piece under the mouse
+  const fill = (target) => {
+    if (on && on !== el) on.classList.remove("hot");
+    on = target;
+    if (!tipEl) { tipEl = h("div", { class: "act-tip" }); document.body.append(tipEl); }
+    tipEl.replaceChildren(...content(on).filter(Boolean));
+    tipEl.classList.add("show"); el.classList.add("hot");
+    if (on.cat) on.classList.add("hot");
+    el.classList.toggle("on-piece", !!on.cat);
+  };
+  el.addEventListener("mouseenter", (e) => fill(e.target));
+  el.addEventListener("mousemove", (e) => {
+    if (e.target !== on) fill(e.target);
+    const w = tipEl.offsetWidth, hgt = tipEl.offsetHeight;
+    const x = Math.min(window.innerWidth - w - 10, Math.max(10, e.clientX - w / 2)), y = e.clientY - hgt - 14 < 10 ? e.clientY + 18 : e.clientY - hgt - 14;
+    tipEl.style.transform = `translate(${x}px, ${y}px)`;
+  });
+  el.addEventListener("mouseleave", () => { if (tipEl) tipEl.classList.remove("show"); if (on) on.classList.remove("hot"); on = null; el.classList.remove("hot", "on-piece"); });
+  return el;
+}
+
+let wardrobeSlot = "head";
+// this pet's outfit, edited in place (each pet keeps its own)
+function setOutfit(petId, slot, id) {
+  const all = { ...(s.outfits || {}) };
+  all[s.own_outfits === false ? "*" : petId] = { ...window.Cosmetics.outfitOf(s, petId), [slot]: id };
+  set("outfits", all);
+}
 function wardrobeSection() {
   const C = window.Cosmetics;
-  const grid = h("div", { class: "hats" });
-  const cards = [];
-  for (const item of C.WARDROBE) {
-    const have = C.owned(item, prog);
-    // just the hat itself (the pet up top shows it on)
-    const ic = window.PixelPet.hatIcon(item.id), k = Math.max(1, Math.floor(60 / ic.width)); // whole pixels stay crisp
-    const img = h("img", { class: "hatpv", alt: "", src: ic.toDataURL(), style: `width:${ic.width * k}px;height:${ic.height * k}px;margin:${(64 - ic.height * k) / 2}px 0` });
-    const card = h("button", { class: "hatcard" + ((s.hat || "") === item.id ? " on" : "") + (have ? "" : " locked"), title: have ? item.name : C.howToGet(item, prog) },
-      h("div", { class: "hatwrap" }, img), h("div", { class: "an" }, item.name), have ? null : h("div", { class: "ad" }, "🔒 " + C.howToGet(item, prog)));
-    if (!have) card.disabled = true;
-    card.addEventListener("click", () => {
-      set("hat", item.id);
-      cards.forEach((c) => c.classList.toggle("on", c === card));
-      renderHero();
-    });
-    cards.push(card);
-    grid.append(card);
+  const id = window.PixelPet.resolve(s.species);
+  const petName = nameOf(id);
+  // your pet in its outfit, front and side, on a little stage
+  const pv = h("div", { class: "wd-preview" });
+  const hostA = h("div", { class: "wd-pet" }), hostB = h("div", { class: "wd-pet" });
+  pv.append(hostA, hostB);
+  let spA = null, spB = null;
+  const drawPreview = () => {
+    const w = C.wear(s, "", id);
+    if (!spA) { spA = liveSprite(hostA, id); spB = liveSprite(hostB, id); }
+    spA.set({ species: id, mode: "front", eyes: "happy", wear: w });
+    spB.set({ species: id, mode: "walk", eyes: "open", wear: w });
+  };
+  drawPreview();
+  const who = h("p", { class: "wd-who" });
+  function whoText() {
+    const mine = C.outfitOf(s, id).head, now = (C.wear(s, "", id).match(/head:(\w+)/) || [])[1];
+    who.textContent = !mine && now ? `Wearing a seasonal hat (${C.seasonInfo().name}). Pick any other to change it.` : s.own_outfits === false ? `${petName}'s outfit · the same whichever pet you pick` : `${petName}'s outfit · every pet keeps its own`;
   }
+  whoText();
+  const grid = h("div", { class: "hats" });
+  const tabs = h("div", { class: "seg wd-tabs" });
+  const draw = () => {
+    grid.replaceChildren();
+    if (wardrobeSlot === "party") return drawParty();
+    const outfit = C.outfitOf(s, id);
+    for (const item of C.WARDROBE.filter((it) => it.slot === wardrobeSlot)) {
+      const have = C.owned(item, prog, s);
+      if (!have && item.need.gift != null) continue; // (still wrapped: a surprise)
+      const fitsPet = !item.id || window.PixelPet.fits(id, item.slot, item.id);
+      const on = (outfit[item.slot] || "") === item.id;
+      // the item on its own, same visual size for all, hats resting on a little shadow
+      const ic = item.id ? window.PixelPet.wearIcon(item.slot, item.id, 80, 62, id) : item.slot === "color" ? window.PixelPet.wearIcon("color", "none", 80, 62, id) : null;
+      const tile = h("div", { class: "wd-tile" + (ic && item.slot === "head" ? " wd-head" : "") },
+        ic || h("div", { class: "wd-none" }, "None"),
+        ic && item.slot === "head" ? h("i", { class: "wd-shadow" }) : null);
+      const note = !have ? C.howToGet(item, prog) : !fitsPet ? `Doesn't fit ${petName}` : null;
+      const card = h("button", { class: "hatcard" + (on ? " on" : "") + (have ? "" : " locked") + (have && !fitsPet ? " nofit" : ""), title: note || item.name },
+        tile, h("div", { class: "an" }, item.name), note ? h("div", { class: "ad" }, note) : null);
+      if (!have || !fitsPet) card.disabled = true;
+      card.addEventListener("click", () => {
+        if (item.slot === "head" && (outfit.head || "") !== item.id && !DEMO) invoke("pet_event", { kind: "hat" }).catch(() => {});
+        setOutfit(id, item.slot, item.id);
+        draw(); drawPreview(); whoText(); renderHero();
+      });
+      grid.append(card);
+    }
+    const wrapped = wardrobeSlot === "color" ? C.GIFTS.length - C.WARDROBE.filter((it) => it.need && it.need.gift != null && C.owned(it, prog, s)).length : 0;
+    if (wrapped) { const ready = C.waiting(s, prog ? prog.level : 0), card = h("button", { class: "hatcard" }, h("div", { class: "wd-tile" }, h("img", { alt: "", style: "width:56px;height:56px", src: C.presentPic() })), h("div", { class: "an" }, `${wrapped} more`), h("div", { class: "ad" }, ready ? `${ready} ready to open` : "Inside presents"));
+      card.addEventListener("click", () => (ready ? openPresent() : showTab("progress"))); grid.append(card); }
+  };
+  // what it sets off when you finish something
+  const drawParty = () => { for (const [pid, name, need] of C.PARTY) {
+    const have = C.partyOwned(pid, prog), a = need && ((prog && prog.achievements) || []).find((x) => x.id === need), pic = partyPic(pid, 48), note = have ? null : a && !a.secret ? `Earn “${a.name}”` : "Earn a secret badge";
+    const card = h("button", { class: "hatcard" + ((s.celebration || "confetti") === pid ? " on" : "") + (have ? "" : " locked"), title: note || name }, h("div", { class: "wd-tile" }, pic), h("div", { class: "an" }, name), note ? h("div", { class: "ad" }, note) : null);
+    if (!have) card.disabled = true;
+    card.addEventListener("click", () => { set("celebration", pid); [...grid.children].forEach((c) => c.classList.toggle("on", c === card)); pic.play(); });
+    grid.append(card); } };
+  for (const [slot, label] of [...C.SLOTS, ["party", "Celebration"]]) {
+    const b = h("button", { class: slot === wardrobeSlot ? "on" : "" }, label);
+    b.addEventListener("click", () => { wardrobeSlot = slot; [...tabs.children].forEach((c) => c.classList.toggle("on", c === b)); draw(); });
+    tabs.append(b);
+  }
+  draw();
   const sea = C.seasonInfo();
-  return h("section", { class: "sec" }, h("h2", {}, "Wardrobe"),
+  const resetBtn = h("button", { class: "btn danger" }, "Reset");
+  let armed = null;
+  resetBtn.addEventListener("click", () => {
+    if (!armed) {
+      resetBtn.classList.add("armed"); resetBtn.textContent = "Click again to reset";
+      armed = setTimeout(() => { armed = null; resetBtn.classList.remove("armed"); resetBtn.textContent = "Reset"; }, 3500);
+      return;
+    }
+    clearTimeout(armed); armed = null;
+    set("outfits", {}); for (const k of ["hat", "face", "neck", "back"]) set(k, "");
+    resetBtn.classList.remove("armed"); resetBtn.textContent = "Done ✓";
+    setTimeout(() => (resetBtn.textContent = "Reset"), 2000);
+    draw(); drawPreview(); renderHero();
+  });
+  return h("section", { class: "sec" },
+    pv,
+    who,
+    h("div", { class: "wd-tabsrow" }, tabs),
+    grid,
+    h("h2", { style: "margin-top:26px" }, "Extras"),
     h("div", { class: "card" },
-      row(`Seasonal looks · now: ${sea.name}`, "Holiday hats on special days (witch hat, Santa hat, maple leaf on Canada Day…), plus falling leaves, snow or petals and seasonal colors in the speech bubbles. If you haven't picked a hat, your pet wears the season's.", toggle("seasonal", () => renderHero())),
-      row("Dress for the job", "Headphones in your music app, a director's beret while editing, an artist's beret for design, a hard hat for game dev.", toggle("work_outfits"))),
-    h("h3", {}, "Hats"), grid);
+      row(`Seasonal looks · now: ${sea.name}`, "Holiday hats on special days", toggle("seasonal", () => { renderHero(); drawPreview(); whoText(); })),
+      row("Dress for the job", "When no hat is picked: a beret while editing, an artist's beret while designing, a hard hat while coding", toggle("work_outfits")),
+      row("Each pet has its own outfit", "Off: your pet keeps one outfit whichever animal you pick. Visiting friends always wear their own.", toggle("own_outfits", (on) => {
+        // switching to one outfit: start it from what this pet has on now
+        if (!on && !(s.outfits || {})["*"]) set("outfits", { ...(s.outfits || {}), "*": { ...C.outfitOf({ ...s, own_outfits: true }, id) } });
+        whoText(); draw(); drawPreview(); renderHero();
+      })),
+      row("Reset all outfits", "Takes everything off every pet.", resetBtn)));
+}
+// rebuild the wardrobe when the pet changes (here, or the app picked a new one)
+function refreshWardrobe() {
+  const panel = document.getElementById("panel-wardrobe");
+  if (panel) { stopLive(panel); panel.replaceChildren(wardrobeSection()); }
 }
 
 const LEVEL_DESC = {
-  chill: "Mostly naps. Takes a little stroll along the bottom now and then.",
-  curious: "Wanders around, hops up onto your Dock, and sometimes jumps up onto your windows (move one and it leaps off).",
-  explorer: "Everything Curious does, more often, plus climbing up the sides of your screen. Full-screen a window it's on and it jumps off.",
+  chill: "Mostly naps.",
+  curious: "Wanders, hops on the Dock and your windows.",
+  explorer: "All that, plus climbing the screen edges.",
 };
 
-function behaviorSection() {
+function adventureRow() {
   const levelDesc = h("div", { class: "desc" }, LEVEL_DESC[s.roam_level] || "");
-  const levelRow = h("div", { class: "row" },
-    h("div", { class: "txt" }, h("div", { class: "lbl" }, "Adventure level"), levelDesc),
+  const r = h("div", { class: "row" },
+    h("div", { class: "txt" }, h("div", { class: "lbl" }, "Adventure"), levelDesc),
     h("div", { class: "ctl" }, seg("roam_level", [["chill", "Chill"], ["curious", "Curious"], ["explorer", "Explorer"]], (v) => (levelDesc.textContent = LEVEL_DESC[v]))));
-  const setLevelVisible = (on) => (levelRow.style.display = on ? "" : "none");
-  setLevelVisible(s.roam);
-  return [section("Moving around",
-    row("Wander around", "Lets your pet roam when you're not busy. It stays put while you edit or code, and turns to look at you when your mouse comes near.", toggle("roam", setLevelVisible)),
-    levelRow,
-    row("Come to my mouse", "Plays chase when you wiggle your mouse right next to it, and runs over to say hi when you're back. Never while you're working. Off: it stays out of your way (right-click → Play chase any time).", toggle("follow_mouse")),
-    row("Size", null, seg("size", [["s", "Small"], ["m", "Medium"], ["l", "Large"]])),
-    displayRow(),
-    dockRow(),
-  ), section("Staying out of the way",
-    row("Hide when recording or sharing", "Your pet (and any friend visiting) ducks out of sight while you record or share your screen: OBS open, ⌘⇧5 or QuickTime recordings, screenshots, and screen sharing in Zoom, Teams, Meet or Discord. It pops back when you're done.", toggle("hide_when_recording")),
-    row("Quiet in calls", "No talking and no friends dropping by while you're in a call or meeting.", toggle("quiet_in_calls")),
-    row("Battery saver", "On battery or in Low Power Mode, your pet moves and animates less and friends don't drop by, so it barely touches your battery.", toggle("battery_saver")),
-  ), section("Talking & friends",
-    chatRow(),
-    row("Friends visit", "Your other pets drop by now and then to hang out: they chat about your day, race, nap or dance together, then head home. Not while you're deep in work. Right-click your pet → Invite to call one over.", select("visitors", [["off", "Never"], ["sometimes", "Sometimes"], ["often", "Often"]])),
-    row("Achievement popups", "Level ups, achievements, bonds and new friends unlocking.", select("notices", [["idle", "When I'm not working"], ["always", "Right away"], ["off", "Never (just a sparkle)"]])),
-    row("Focus length", "How long a focus session lasts (right-click your pet → Focus). Your pet sits still, stays quiet and guards you the whole time.", select("focus_minutes", [[15, "15 min"], [25, "25 min"], [45, "45 min"], [60, "1 hour"], [90, "1.5 hours"], [120, "2 hours"]])),
-    row("Break reminders", "Nudges you after a long stretch with no break.", select("break_reminder_minutes", [[0, "Off"], [45, "After 45 min"], [60, "After 1 hour"], [90, "After 1.5 hours"], [120, "After 2 hours"]])),
-  )];
+  r.style.display = s.roam ? "" : "none";
+  adventureRows.push(r);
+  return r;
+}
+const adventureRows = [];
+const setAdventureVisible = (on) => adventureRows.forEach((r) => (r.style.display = on ? "" : "none"));
+
+function homeSections() {
+  return [
+    section("Your pet",
+      adventureRow(),
+      chatRow(),
+      row("Size", null, seg("size", [["s", "S"], ["m", "M"], ["l", "L"]])),
+      row("Friends drop by", null, select("visitors", [["off", "Never"], ["sometimes", "Sometimes"], ["often", "Often"]]))),
+    section("Stays out of the way",
+      row("Hide when recording", "OBS, screen shares, screenshots", toggle("hide_when_recording")),
+      row("Quiet in calls", null, toggle("quiet_in_calls")),
+      row("Battery saver", null, toggle("battery_saver"))),
+    menuBarSection(),
+    section("Tracking",
+      screenPermRow(),
+      row("Cheer when I finish something", null, toggle("celebrate_exports")),
+      row("Open at login", null, loginToggle())),
+    backupSection(),
+    updateSection(),
+    moreSettings(),
+  ];
+}
+
+// the menu-bar icon's menu: always Hide / show pet, Settings and Quit; pick any extras
+function menuBarSection() {
+  const extra = (id, label, desc) => {
+    const on = () => (s.tray_extras || []).includes(id);
+    const el = h("button", { class: "toggle" + (on() ? " on" : ""), role: "switch", "aria-checked": String(on()), "aria-label": label }, h("span"));
+    el.addEventListener("click", () => {
+      const next = on() ? (s.tray_extras || []).filter((x) => x !== id) : [...(s.tray_extras || []), id];
+      set("tray_extras", ["today", "week", "activity", "focus"].filter((x) => next.includes(x)));
+      el.classList.toggle("on", on()); el.setAttribute("aria-checked", String(on()));
+    });
+    return row(label, desc, el);
+  };
+  return section("Menu bar",
+    h("div", { class: "row" }, h("div", { class: "txt" }, h("div", { class: "desc" }, "Clicking the pet in your menu bar always shows Hide / show pet, Settings and Quit. Add any of these:"))),
+    extra("today", "Today's recap", null), extra("week", "This week", null), extra("activity", "Activity", "Opens this window on the Activity tab"), extra("focus", "Focus timer", "Starts one, or stops the one that's running"));
+}
+
+// everything else, folded away until you want it
+function moreSettings() {
+  let open = false;
+  try { open = localStorage.getItem("dp-more") === "1"; } catch {}
+  const body = h("div", { class: "more-body" },
+    section("Moving around",
+      row("Wander around", null, toggle("roam", setAdventureVisible)),
+      row("Come say hi", "Walks over to your mouse when you're back", toggle("follow_mouse")),
+      displayRow(),
+      dockRow()),
+    section("Popups & focus",
+      row("Achievement popups", null, select("notices", [["idle", "When I'm not working"], ["always", "Right away"], ["off", "Never"]])),
+      row("Focus length", null, select("focus_minutes", [[15, "15 min"], [25, "25 min"], [45, "45 min"], [60, "1 hour"], [90, "1.5 hours"], [120, "2 hours"]])),
+      row("Break reminders", null, select("break_reminder_minutes", [[0, "Off"], [45, "After 45 min"], [60, "After 1 hour"], [90, "After 1.5 hours"], [120, "After 2 hours"]]))),
+    privacySection(),
+    foldersSection(),
+    aiSection(),
+    generalSection());
+  body.hidden = !open;
+  const btn = h("button", { class: "more-btn", "aria-expanded": String(open) }, h("span", {}, open ? "Fewer settings" : "More settings"));
+  btn.addEventListener("click", () => {
+    open = !open;
+    body.hidden = !open;
+    btn.firstChild.textContent = open ? "Fewer settings" : "More settings";
+    btn.setAttribute("aria-expanded", String(open));
+    try { localStorage.setItem("dp-more", open ? "1" : "0"); } catch {}
+  });
+  return h("div", { class: "more" }, btn, body);
 }
 
 const CHAT_DESC = {
-  quiet: "Only speaks up for the important stuff: welcome backs, long sessions, breaks, late nights.",
-  normal: "Chats now and then: notices what you're working on, milestones, your streak, plus the odd random thought.",
-  chatty: "Lots to say. Comments, facts about your week and random thoughts more often. Still quiet while you're deep in work.",
+  quiet: "Only the important stuff.",
+  normal: "Now and then.",
+  chatty: "Lots to say. Still quiet while you work.",
 };
 function chatRow() {
   const d = h("div", { class: "desc" }, CHAT_DESC[s.chattiness || "normal"]);
   return h("div", { class: "row" },
-    h("div", { class: "txt" }, h("div", { class: "lbl" }, "Chattiness"), d),
+    h("div", { class: "txt" }, h("div", { class: "lbl" }, "Talks"), d),
     h("div", { class: "ctl" }, seg("chattiness", [["quiet", "Quiet"], ["normal", "Normal"], ["chatty", "Chatty"]], (v) => (d.textContent = CHAT_DESC[v]))));
 }
 
@@ -420,7 +757,7 @@ function monKey(m, all) {
 function displayRow() {
   if (DEMO) return null;
   const sel = h("select", {});
-  const r = row("Show on", "Which screen your pet and its friends live on. “Wherever I put it” follows the pet: drag it to another screen and it stays there.", sel);
+  const r = row("Show on", null, sel);
   r.style.display = "none";
   const fill = async () => {
     let all = [], primary = null;
@@ -452,9 +789,9 @@ function dockRow() {
   const pill = h("span", { class: "pill" }, "Checking…");
   const btn = h("button", { class: "btn small" }, "Allow…");
   btn.addEventListener("click", () => invoke("ax_request"));
-  const hint = h("div", { class: "hint" }, "Switched on but still says Off? Remove Desk Pet from the list with “–”, then press Allow again.");
+  const hint = h("div", { class: "hint" }, "Still Off? Remove Desk Pet from the list with “–” and allow again.");
   const r = row("Perfect Dock landings",
-    ["Lets your pet see exactly where your Dock is, so it lands right on it. macOS calls this “Accessibility”. Desk Pet only reads the Dock's size and position.", hint],
+    ["Lands exactly on your Dock. macOS calls this Accessibility.", hint],
     h("div", { class: "ctl" }, pill, btn));
   const refresh = async () => {
     if (!r.isConnected && started) return clearInterval(timer);
@@ -483,32 +820,29 @@ function chipsEditor(key, placeholder) {
       box.append(h("span", { class: "chip" }, val, rm));
     }
     const input = h("input", { class: "chip-input", placeholder });
-    input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && input.value.trim()) {
-        const v = input.value.trim();
-        if (!s[key].some((x) => x.toLowerCase() === v.toLowerCase())) set(key, [...s[key], v]);
-        render();
-        box.querySelector(".chip-input").focus();
-      }
-    });
+    const add = () => {
+      const v = input.value.trim(); if (!v) return false;
+      input.value = "";
+      if (!s[key].some((x) => x.toLowerCase() === v.toLowerCase())) set(key, [...s[key], v]);
+      render(); return true;
+    };
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter" && add()) box.querySelector(".chip-input").focus(); });
+    input.addEventListener("blur", add); // (typed and clicked away: that counts too)
     box.append(input);
   };
   render();
   return box;
 }
 
-function privacySection() {
-  const rows = [
-    row("Remember project names", "Reads window titles (like “Vlog ep 12.prproj”) so recaps say what you worked on, not just which app. Browser and chat titles are never saved.", toggle("track_projects")),
-  ];
-
-  if (IS_MAC || DEMO) {
+// "Project names": needs macOS's Screen Recording permission (window titles only)
+function screenPermRow() {
+  if (!IS_MAC && !DEMO) return null;
     const pill = h("span", { class: "pill" }, "Checking…");
     const btn = h("button", { class: "btn small" }, "Allow…");
     const ctl = h("div", { class: "ctl" }, pill, btn);
     const permRow = h("div", { class: "row" },
-      h("div", { class: "txt" }, h("div", { class: "lbl" }, "Window title access"),
-        h("div", { class: "desc" }, "macOS lists this under “Screen Recording”. Desk Pet never records or captures your screen. It only reads the text of window titles.")),
+      h("div", { class: "txt" }, h("div", { class: "lbl" }, "Project names"),
+        h("div", { class: "desc" }, "Needs “Screen Recording”. Only window titles are read.")),
       ctl);
     let wasAllowed = null;
     let refresh = async () => {
@@ -539,8 +873,64 @@ function privacySection() {
     refresh = async () => { await first(); if (wasAllowed === null) wasAllowed = pill.classList.contains("ok"); };
     refresh();
     const timer = setInterval(refresh, 2500);
-    rows.push(permRow);
-  }
+  return permRow;
+}
+
+function updateSection() {
+  const says = h("div", { class: "desc" }, ""), btn = h("button", { class: "btn" }, "Check now");
+  const tell = (u) => {
+    if (!u) return;
+    says.textContent = `You have version ${u.version}. ` + (u.ready ? `${u.ready} is ready.` : u.error ? "Couldn't check right now." : u.checked ? "That's the newest." : "");
+    btn.textContent = u.ready ? "Restart Desk Pet" : "Check now"; btn.classList.toggle("primary", !!u.ready); btn.dataset.ready = u.ready || "";
+  };
+  btn.addEventListener("click", async () => {
+    if (btn.dataset.ready) return invoke("restart_app");
+    btn.disabled = true; btn.textContent = "Checking…";
+    let u = null; try { u = await invoke("update_check"); } catch {}
+    btn.disabled = false; btn.textContent = "Check now"; tell(u);
+  });
+  invoke("update_status").then(tell, () => {});
+  return section("Updates",
+    row("Update by itself", "Gets new versions in the background and switches while you're away.", toggle("auto_update")),
+    h("div", { class: "row" }, h("div", { class: "txt" }, h("div", { class: "lbl" }, "Version"), says), btn));
+}
+
+function backupSection() {
+  // the backup: one switch, and a line that says how it's going
+  const says = h("div", { class: "desc" }, ""), sw = toggle("backup"), back = h("button", { class: "btn" }, "Bring them back");
+  const backRow = h("div", { class: "row" }, h("div", { class: "txt" }, h("div", { class: "lbl" }, ""), h("div", { class: "desc" }, "Adds them to this computer, along with your pet's level if it's higher. Do this if this computer replaces your old one.")), back);
+  backRow.hidden = true;
+  const when = (t) => { const d = new Date(t * 1000), day = (x) => x.toDateString(), at = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    return day(d) === day(new Date()) ? `today at ${at}` : day(d) === day(new Date(Date.now() - 864e5)) ? `yesterday at ${at}` : d.toLocaleDateString([], { month: "short", day: "numeric" }); };
+  const tell = async () => {
+    let b = null; try { b = await invoke("backup_status"); } catch {}
+    if (!b) return;
+    sw.disabled = !b.available;
+    says.textContent = !b.available ? "Turn on iCloud Drive on this computer to use this."
+      : !s.backup ? "Saves your history and your pet's level once a day, in case something happens to this computer."
+      : b.error ? "The last backup didn't work: " + b.error
+      : b.last ? `Last saved ${when(b.last)}. It does this by itself every day.` : "The first one is on its way.";
+    backRow.hidden = !b.missing;
+    backRow.querySelector(".lbl").textContent = `${b.missing} ${b.missing === 1 ? "day is" : "days are"} only in your backup`;
+  };
+  sw.addEventListener("click", async () => {
+    if (s.backup) { says.textContent = "Saving a copy…"; clearTimeout(saveTimer); await save(); try { await invoke("backup_now"); } catch {} }
+    tell();
+  });
+  back.addEventListener("click", async () => {
+    back.disabled = true; back.textContent = "Bringing them back…";
+    try { clearTimeout(saveTimer); await invoke("backup_restore"); location.reload(); }
+    catch (e) { back.disabled = false; back.textContent = "Try again"; says.textContent = String(e); }
+  });
+  tell();
+  return section("Backup", h("div", { class: "row" }, h("div", { class: "txt" }, h("div", { class: "lbl" }, "Back up to iCloud"), says), sw), backRow);
+}
+
+function privacySection() {
+  const rows = [
+    row("Remember project names", "Reads window titles. Browser and chat titles are never saved.", toggle("track_projects")),
+  ];
+
 
   rows.push(
     row("Count me as away after", "No mouse or keyboard for this long and the pet takes a nap (and stops counting time)." + (IS_MAC ? " A video playing in the front app counts as you being here." : ""), select("idle_minutes", [[2, "2 min"], [5, "5 min"], [10, "10 min"], [15, "15 min"]])),
@@ -560,17 +950,18 @@ function privacySection() {
     }
     clearTimeout(armed);
     armed = null;
-    await invoke("clear_history").catch(() => {});
+    let ok = true;
+    try { await invoke("clear_history"); } catch { ok = false; }
     clearBtn.classList.remove("armed");
-    clearBtn.textContent = "Erased ✓";
+    clearBtn.textContent = ok ? "Erased ✓" : "Couldn't erase it";
     setTimeout(() => (clearBtn.textContent = "Clear history"), 2000);
   });
-  rows.push(row("Activity history", "Stored only on this computer, one small file per day.", clearBtn));
+  rows.push(row("Activity history", "Clearing it also clears this computer's backup.", clearBtn));
 
   const sec = section("Activity & privacy", ...rows);
-  sec.insertBefore(h("div", { class: "privacy" }, h("div", { style: "font-size:18px" }, "🔒"),
+  sec.insertBefore(h("div", { class: "privacy" }, h("img", { alt: "", src: window.PixelPet.badge("box"), style: "width:24px;height:24px;image-rendering:pixelated;flex:none" }),
     h("div", {}, h("b", {}, "What Desk Pet sees"),
-      "Which app is in front, its window title, and when you're idle. That's all. No screenshots, no keystrokes, no file contents. Nothing leaves your computer unless you click AI recap.")), sec.children[1]);
+      "Which app is in front, its window title, and when you're idle. That's all. No screenshots, no keystrokes, no file contents. Nothing leaves your computer unless you click AI recap or turn on the iCloud backup. Looking for updates only asks GitHub for the newest version.")), sec.children[1]);
   return sec;
 }
 
@@ -578,11 +969,11 @@ function foldersSection() {
   const list = h("div", { class: "list" });
   const render = () => {
     list.innerHTML = "";
-    if (!s.watch_folders.length) list.append(h("div", { class: "empty" }, "None. Add a folder or drive outside your home folder (like a NAS) if you save your work there."));
+    if (!s.watch_folders.length) list.append(h("div", { class: "empty" }, "None yet"));
     for (const f of s.watch_folders) {
       const rm = h("button", { class: "rm", "aria-label": "Remove folder" }, "✕");
       rm.addEventListener("click", () => { set("watch_folders", s.watch_folders.filter((x) => x !== f)); render(); });
-      list.append(h("div", { class: "item" }, h("span", {}, "📁"), h("span", { class: "path", title: f }, f), rm));
+      list.append(h("div", { class: "item" }, h("span", { class: "path", title: f }, f), rm));
     }
   };
   render();
@@ -592,11 +983,10 @@ function foldersSection() {
     if (p && !s.watch_folders.includes(p)) { set("watch_folders", [...s.watch_folders, p]); render(); }
   });
   return section("Finished work",
-    row("Celebrate finished work", "Your pet cheers when you finish a song, video or image, and knows which is which.", toggle("celebrate_exports")),
-    row("Look everywhere", "Notices finished songs, videos and images in any of your folders and external drives, wherever you save them. It only celebrates new files that match what you were just doing: a video after Premiere, a song after FL Studio or Ableton, an image after Photoshop. Files you copy or move around, downloads, samples, caches and previews are ignored, and the mp3 + wav of one bounce count once.", toggle("watch_everywhere")),
+    row("Look everywhere", "Spots new songs, videos and images wherever you save them.", toggle("watch_everywhere")),
     h("div", { class: "row stack" },
       h("div", { class: "txt" }, h("div", { class: "lbl" }, "Extra places"),
-        h("div", { class: "desc" }, "For places “Look everywhere” skips, like a NAS or a render drive. Files here count if you used a matching app in the last few hours. Copied or moved files, samples and sound packs never count.")),
+        h("div", { class: "desc" }, "Save your work on a NAS or another drive? Add it here.")),
       list,
       h("div", {}, add)));
 }
@@ -628,12 +1018,12 @@ function aiSection() {
         h("div", { class: "desc" }, "Lets your pet write a smart summary of your day or week. Only the short text recap (app names, project names, times) is sent, and only when you ask.")),
       h("div", { class: "keyrow" }, input, show, test),
       status),
-    row("Model", null, select("ai_model", [["claude-haiku-5-5", "Haiku · fast & cheap"], ["claude-sonnet-5-5", "Sonnet · smarter"]])),
+    row("Model", null, select("ai_model", [["claude-haiku-5-5", "Haiku · fast & cheap"], ["claude-sonnet-5-6", "Sonnet · smarter"]])),
   );
 }
 
-function generalSection() {
-  const login = h("button", { class: "toggle", role: "switch" }, h("span"));
+function loginToggle() {
+  const login = h("button", { class: "toggle", role: "switch", "aria-label": "Open at login" }, h("span"));
   (async () => {
     try { const on = await invoke("get_login_item"); login.classList.toggle("on", !!on); } catch { login.disabled = true; }
   })();
@@ -641,23 +1031,24 @@ function generalSection() {
     const want = !login.classList.contains("on");
     try { await invoke("set_login_item", { enabled: want }); login.classList.toggle("on", want); } catch (e) { console.error(e); }
   });
+  return login;
+}
+function generalSection() {
   const dataBtn = h("button", { class: "btn" }, "Open");
   dataBtn.addEventListener("click", () => invoke("open_data_folder"));
-  return section("General",
-    row("Appearance", "Applies to this window and the pet's speech bubbles.", seg("theme", [["system", "Auto"], ["light", "Light"], ["dark", "Dark"]])),
-    row("Open at login", "Start Desk Pet automatically when you log in.", login),
-    row("Data folder", "Your daily activity files and settings.", dataBtn),
+  return section("Look & data",
+    row("Appearance", null, seg("theme", [["system", "Auto"], ["light", "Light"], ["dark", "Dark"]])),
+    row("Data folder", null, dataBtn),
   );
 }
 
 // ---------------------------------------------------------------- tabs
 const TABS = [
-  ["pet", "Pet", () => [petPicker()]],
+  ["pet", "Pet", () => [friendsCard(), movesCard(), petPicker()].filter(Boolean)],
+  ["activity", "Activity", () => [activitySection()]],
+  ["progress", "Rewards", () => [progressSection() || h("div", { class: "empty" }, "Your progress shows up here once Desk Pet is running.")]],
   ["wardrobe", "Wardrobe", () => [wardrobeSection()]],
-  ["progress", "Progress", () => [progressSection() || h("div", { class: "empty" }, "Your progress shows up here once Desk Pet is running.")]],
-  ["behavior", "Behavior", () => behaviorSection()],
-  ["tracking", "Tracking", () => [privacySection(), foldersSection()]],
-  ["general", "General", () => [generalSection(), aiSection()]],
+  ["settings", "Settings", () => homeSections()],
 ];
 let tab = (() => { try { return localStorage.getItem("dp-settings-tab"); } catch { return null; } })();
 if (!TABS.some(([id]) => id === tab)) tab = "pet";
@@ -678,8 +1069,10 @@ function buildTabs() {
     document.getElementById("tab-" + next).focus();
   });
 }
+let rebuildTimer = null;
 function buildPanels() {
   const sections = document.getElementById("sections");
+  stopLive(sections);
   sections.innerHTML = "";
   for (const [id, , build] of TABS)
     sections.append(h("div", { class: "panel", id: "panel-" + id, role: "tabpanel", "aria-labelledby": "tab-" + id }, build().filter(Boolean)));
@@ -707,17 +1100,31 @@ function showTab(id, keepScroll) {
   s.ignore_apps = s.ignore_apps || [];
   applyTheme();
   const name = document.getElementById("pet-name");
-  name.value = s.pet_name;
-  name.addEventListener("input", () => { set("pet_name", name.value.trim() || PETS[window.PixelPet.resolve(s.species)].name); renderHero(); });
+  name.value = nameOf(curPet());
+  name.addEventListener("input", () => { rename(name.value); renderHero(); refreshFriends(); });
+  name.addEventListener("change", () => { name.value = nameOf(curPet()); const c = document.querySelector(".petcard.on .nm"); if (c) c.textContent = name.value; }); // (left empty: back to its own name)
   renderHero();
   try { prog = await invoke("get_progress"); } catch {}
   renderHero();
   buildTabs();
   buildPanels();
+  if (T) T.event.listen("settings-changed", (e) => {
+    const n = e.payload || {};
+    const petChanged = n.species && n.species !== s.species;
+    s = { ...s, ...n, ...unsaved };
+    const nm = document.getElementById("pet-name"); if (nm && document.activeElement !== nm) nm.value = nameOf(curPet());
+    if (petChanged) { renderHero(); refreshWardrobe(); }
+    if (petChanged || n.pet_name) refreshFriends();
+    if (petChanged) refreshRewards();
+  });
+  if (T) T.event.listen("settings-tab", (e) => { if (TABS.some(([id]) => id === e.payload)) showTab(e.payload); });
   if (T) T.event.listen("progress", async () => {
     try { prog = await invoke("get_progress"); } catch { return; }
     renderHero();
-    buildPanels();
+    clearInterval(rebuildTimer);
+    const busy = () => document.querySelector("dialog[open]") || (document.activeElement && document.activeElement.closest && document.activeElement.closest("#sections input, #sections select"));
+    const rebuild = () => { if (busy()) return false; clearInterval(rebuildTimer); const y = window.scrollY; buildPanels(); requestAnimationFrame(() => window.scrollTo(0, y)); return true; };
+    if (!rebuild()) rebuildTimer = setInterval(rebuild, 1000);
   });
 })();
 
@@ -726,17 +1133,35 @@ function demoInvoke(cmd) {
   if (cmd === "get_settings")
     return Promise.resolve(Object.assign({
       pet_name: "Biscuit", species: "cat", roam: true, roam_level: "curious", size: "m", theme: "system",
-      celebrate_exports: true, break_reminder_minutes: 90, idle_minutes: 5, track_projects: true, chattiness: "normal", visitors: "sometimes", follow_mouse: false, notices: "idle", focus_minutes: 25, hat: "", seasonal: true, work_outfits: true, display: "", hide_when_recording: true, quiet_in_calls: true, battery_saver: true,
+      celebrate_exports: true, auto_update: true, break_reminder_minutes: 90, idle_minutes: 5, track_projects: true, chattiness: "normal", visitors: "sometimes", follow_mouse: false, notices: "idle", focus_minutes: 25, hat: "", seasonal: true, work_outfits: true, display: "", outfits: {}, own_outfits: true, hide_when_recording: true, quiet_in_calls: true, battery_saver: true,
       watch_everywhere: true, watch_folders: [], ignore_apps: ["1Password", "Keychain"],
-      anthropic_api_key: "", ai_model: "claude-haiku-5-5",
+      anthropic_api_key: "", ai_model: "claude-haiku-5-5", tray_extras: [],
     }, window.DEMO_SETTINGS || {}));
   if (cmd === "screen_permission") return Promise.resolve(false);
   if (cmd === "ax_status") return Promise.resolve(false);
-  if (cmd === "get_progress") return Promise.resolve({ level: 3, xp: 400, into: 70, need: 240, streak: 4, best_streak: 4,
-    achievements: [["hello","Hello there","Meet your desk pet","👋",1],["pet_10","Good pet","Pet your pet 10 times","💕",1],["export_1","Shipped it","Finish your first song, video or image","📦",1],["night_owl","Night owl","Be busy between 1 and 4 am","🦉",0],["streak_3","On a roll","3 days in a row","🔥",1],["focus_1","Deep work","Finish a focus session","⏱️",0],["surfer","Window surfer","Your pet hopped onto a window","🏄",1],["level_5","Level 5","Reach level 5","⭐",0]].map(([id,name,desc,icon,u])=>({id,name,desc,icon,unlocked:!!u,xp:30,have:u?10:({night_owl:0,focus_1:0,level_5:3})[id]??0,need:({pet_10:10,level_5:5})[id]||1})).concat([{id:"pet_100",name:"Best friends",desc:"Pet your pet 100 times",icon:"💞",unlocked:false,xp:120,have:42,need:100},{id:"music_10h",name:"Beat maker",desc:"Make music for 10 hours",icon:"🎧",unlocked:false,xp:150,have:29000,need:36000},{id:"export_10",name:"Ten and counting",desc:"Finish 10 songs, videos or images",icon:"🚀",unlocked:false,xp:120,have:4,need:10}]),
-    counters: { exports: 4, sec_music: 29000, sec_coding: 9000 },
-    pets: [["corgi",1,"Reach level 3",3,3],["duck",1,"3-day streak",3,3],["redpanda",0,"Reach level 5",3,5],["hamster",0,"150 pets",42,150],["ghost",0,"Earn “Night owl”",0,1],["bear",0,"5 focus sessions",1,5],["capybara",0,"Reach level 8",3,8],["koala",0,"7-day streak",4,7],["panda",0,"Reach level 12",3,12],["sheep",0,"15 focus sessions",1,15],["raccoon",0,"25 things you finished",4,25],["pig",0,"500 pets",42,500],["axolotl",0,"Get any pet to bond level 5",3,5],["robot",0,"40 hours of coding / game dev",36000,144000],["owl",0,"100 hours with Desk Pet",90000,360000],["slime",0,"Get 3 different pets to bond level 3",1,3,1],["unicorn",0,"Reach level 20 and bond level 10 with a pet",6,30]].map(([id,u,how,have,need,secret])=>({id,unlocked:!!u,how,have,need,secret:!!secret})),
+  if (cmd === "get_progress") return Promise.resolve({ level: window.DEMO_LEVEL || 7, xp: 1800, into: 340, need: 480, streak: 4, best_streak: 9,
+    achievements: [
+      ["hello","Hello there","Meet your desk pet","common","smile",1,1,1,"2026-10-28"],["pet_10","Good pet","Pet your pet 10 times","common","heart",10,10,1,"2026-10-29"],["export_1","Shipped it","Finish your first song, video or image","common","box",1,1,1,"2026-10-30"],["surfer","Window surfer","Your pet hopped onto a window","common","surf",1,1,1,"2026-11-01"],["visit_1","Company!","A friend came to visit","common","house",1,1,1,"2026-11-02"],["focus_1","Deep work","Finish a focus session","common","hourglass",0,1,0,""],
+      ["streak_3","On a roll","Use your computer 3 days in a row","rare","flame",3,3,1,"2026-11-03"],["night_owl","Night owl","Be busy between 1 and 4 am","rare","moon",1,1,1,"2026-11-05"],["export_10","Ten and counting","Finish 10 songs, videos or images","rare","rocket",9,10,0,""],["play_10","Playtime","Play 10 games","rare","yarn",3,10,0,""],["early_bird","Early bird","Be busy before 7 am","rare","sun",0,1,0,""],["climber","Wall climber","Your pet climbed a wall","rare","peak",0,1,0,""],
+      ["streak_7","Week warrior","Use your computer 7 days in a row","epic","blueflame",7,7,1,"2026-11-04"],["music_10h","Beat maker","Make music for 10 hours","epic","note",29160,36000,0,""],["code_10h","Game dev grind","Code or build games for 10 hours","epic","pad",23400,36000,0,""],["pet_100","Best friends","Pet your pet 100 times","epic","hearts",42,100,0,""],["focus_10","Zen master","Finish 10 focus sessions","epic","lotus",1,10,0,""],
+      ["streak_30","Unstoppable","Use your computer 30 days in a row","legendary","crown",9,30,0,""],["export_50","Prolific","Finish 50 songs, videos or images","legendary","trophy",9,50,0,""],["level_10","Double digits","Reach level 10","legendary","gem",7,10,0,""],
+      ["flyer","Frequent flyer","Throw your pet 20 times","secret","rocket",4,20,0,""],["stars","Seeing stars","Bonk your pet dizzy","secret","star",0,1,0,""],["fashion","Fashionista","Change hats 10 times","secret","crown",2,10,0,""],
+    ].map(([id,name,desc,tier,art,have,need,u,earned])=>({id,name,desc,icon:"",tier,art,have,need,unlocked:!!u,earned,secret:tier==="secret",points:{common:10,rare:25,epic:50,legendary:100,secret:50}[tier],xp:30})),
+    counters: { exports: 9, sec_music: 29160, sec_coding: 23400 },
+    pets: [["corgi",1,"Reach level 3",3,3],["ren",1,"Reach level 4",3,4],["duck",1,"3-day streak",3,3],["redpanda",0,"Reach level 5",3,5],["kaze",0,"5-day streak",4,5],["hazel",1,"Reach level 6",3,6],["hamster",0,"150 pets",42,150],["ghost",0,"Earn “Night owl”",0,1],["bear",0,"5 focus sessions",1,5],["nova",0,"10 focus sessions",1,10],["rook",0,"10 things you finished",9,10],["shiro",0,"Reach level 16",7,16],["raiden",0,"Reach level 18",7,18],["momo",0,"Reach level 14",7,14],["byte",0,"10 hours of coding / game dev",23400,36000],["capybara",0,"Reach level 8",3,8],["koala",0,"7-day streak",4,7],["panda",0,"Reach level 12",3,12],["sheep",0,"15 focus sessions",1,15],["raccoon",0,"25 things you finished",4,25],["pig",0,"500 pets",42,500],["axolotl",0,"Get any pet to bond level 5",3,5],["lune",0,"30 hours with Desk Pet",90000,108000],["robot",0,"40 hours of coding / game dev",36000,144000],["owl",0,"100 hours with Desk Pet",90000,360000],["slime",0,"Get 3 different pets to bond level 3",1,3,1],["unicorn",0,"Reach level 20 and bond level 10 with a pet",6,30]].map(([id,u,how,have,need,secret])=>({id,unlocked:!!u,how,have,need,secret:!!secret})),
     bonds: Object.keys(window.PETS).map((id, i) => ({ id, level: id === "cat" ? 3 : 1, into: 30 + i * 3, need: id === "cat" ? 140 : 60, title: id === "cat" ? "Buddy" : "New friend" })) });
+  if (cmd === "update_status" || cmd === "update_check") return Promise.resolve(window.DEMO_UPDATE || { version: "1.0.0", ready: "", error: "", checked: cmd === "update_check" });
+  if (cmd === "backup_status") return Promise.resolve(window.DEMO_BACKUP || { available: true, last: Date.now() / 1000 - 600, error: "", missing: 0 });
   if (cmd === "get_login_item") return Promise.resolve(true);
+  if (cmd === "get_history") {
+    const n = arguments[1] && arguments[1].days ? arguments[1].days : window.DEMO_DAYS || 90, cats = ["editing", "music", "coding", "gaming", "browsing", "chatting"];
+    const days = Array.from({ length: n }, (_, i) => { const d = new Date(Date.now() - (n - 1 - i) * 864e5), sec = (i * 7919) % 5 === 0 ? 0 : 1800 + ((i * 2654435761) % 18000);
+      return { date: d.toISOString().slice(0, 10), seconds: sec, by_category: cats.slice(0, 3 + (i % 3)).map((c, k) => ({ name: c, seconds: Math.round(sec / (k + 2)) })) }; });
+    return Promise.resolve({ days, total_seconds: days.reduce((t, d) => t + d.seconds, 0), active_days: days.filter((d) => d.seconds > 300).length, first_date: days[0].date,
+      by_category: cats.map((c, i) => ({ name: c, category: c, seconds: 90000 / (i + 1) })), by_project: [["Escape The Backrooms", "Premiere", "editing"], ["Lofi beat 12", "FL Studio", "music"], ["Pong", "Godot", "coding"], ["Thumbnail v3", "Photoshop", "design"]].map(([name, app, category], i) => ({ name, app, category, seconds: 60000 / (i + 1) })),
+      by_app: [["Premiere", "editing"], ["FL Studio", "music"], ["Godot", "coding"], ["Safari", "browsing"], ["Discord", "chatting"]].map(([name, category], i) => ({ name, app: "", category, seconds: 70000 / (i + 1) })),
+      hours: Array.from({ length: 24 }, (_, i) => (i > 9 && i < 24 ? Math.round(3600 * Math.sin(((i - 9) / 15) * Math.PI) ** 2 * 4) : 0)),
+      finished: [{ date: days[n - 1].date, time: "09:35", kind: "Finished a video in OBS", name: "2026-11-26 20-25-03.mp4", size: "1.4 GB", path: "" }, { date: days[n - 2].date, time: "22:10", kind: "Finished a song in FL Studio", name: "lofi beat 12.wav", size: "38 MB", path: "" }] });
+  }
   return Promise.resolve(null);
 }

@@ -1,0 +1,8 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Character moves (dev)</title><style>body{background:#8fb3a8;margin:6px;font:11px sans-serif}canvas{image-rendering:pixelated}#o{display:flex;flex-wrap:wrap}</style></head><body><div id="o"></div>
+<script>for(const f of["acts","pixel"])document.write('<script src="../src/'+f+'.js?t='+Date.now()+'"><\/script>')</script><script>
+// Dev tool: every scripted pose of the anime characters. ?pets=kaze,ren &px=120 &modes=run,tuck
+const q=new URLSearchParams(location.search),px=+q.get("px")||128,pets=(q.get("pets")||"kaze,ren,nova,rook,lune,sunny,hazel,byte,shiro,raiden,momo").split(","),modes=(q.get("modes")||"run,slide,cheer,tuck").split(",");
+function strip(p,n){const c=Acts.get(n),k=+q.get("n")||9;for(let i=0;i<k;i++){const f=Math.round(i*(c.n-1)/(k-1)),r=PixelPet.render(p,{mode:"k:"+n,phase:f,eyes:c.frames[f].e}),d=document.createElement("canvas");d.width=d.height=64;d.title=n+" "+f;d.getContext("2d").drawImage(r,0,0);d.style.width=d.style.height=px+"px";o.append(d)}}
+o.style.width=px*(+q.get("cols")||9)+"px";
+if(q.get("own")){/* ?own=1: each one's own clips */for(const p of pets)for(const n in Acts.CLIPS)if(n.startsWith(p+"."))strip(p,n)}else if(q.get("clip")){for(const p of pets)for(const n of q.get("clip").split(","))strip(p,n)}else for(const p of pets)for(const m of modes)for(const ph of {run:[0,1,2,3,4,5,6,7],walk:[0,1,2,3,4,5,6,7],tuck:[0,1,2,3,4,5,6,7],cheer:[0]}[m]||[0]){const c=PixelPet.render(p,{mode:m,phase:ph,tail:ph%2,eyes:m==="cheer"?"happy":"open"}),d=document.createElement("canvas");d.width=d.height=64;d.getContext("2d").drawImage(c,0,0);d.style.width=d.style.height=px+"px";o.append(d)}
+</script></body></html>

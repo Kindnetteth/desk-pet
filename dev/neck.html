@@ -1,0 +1,6 @@
+<!doctype html><meta charset="utf-8"><title>One pet up close, all poses (dev)</title><!-- ?pet=penguin&wear=neck:scarf,head:tophat -->
+<style>body{margin:0;padding:8px;background:#cfd8dc;font:11px sans-serif;display:flex;flex-wrap:wrap;gap:6px}canvas{width:160px;height:160px;image-rendering:pixelated;display:block;background:#e8eef0}</style><body>
+<script src="/src/pixel.js"></script><script>
+const P=new URLSearchParams(location.search),pet=P.get("pet")||"penguin",wears=P.getAll("wear");if(!wears.length)wears.push("");
+for(const wear of wears)for(const mode of (P.get("modes")||"front,stand,walk,crouch,air,sleep").split(","))for(const phase of mode==="walk"?[0,1,2,3]:[1]){try{const c=PixelPet.render(pet,{mode,phase,tail:0,eyes:"open",hat:"",wear}),d=document.createElement("div"),k=document.createElement("canvas");k.width=c.width;k.height=c.height;k.getContext("2d").drawImage(c,0,0);d.append(mode+" "+phase+" "+wear,k);document.body.append(d)}catch(e){document.body.append(mode+": "+e.message)}}
+</script>

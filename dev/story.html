@@ -1,0 +1,18 @@
+<!doctype html><meta charset="utf-8"><title>The week card (dev)</title><!-- awkward weeks; ?w=270 -->
+<link rel="stylesheet" href="/src/fonts.css"><link rel="stylesheet" href="/src/style.css"><style>html,body{overflow:auto;height:auto;background:#8aa}body{display:flex;align-items:flex-start;flex-wrap:wrap;gap:12px;padding:12px}canvas{border-radius:12px}</style><body>
+<script src="/src/pixel.js"></script><script src="/src/acts.js"></script><script src="/src/story.js"></script><script>
+const D=["2026-12-21","2026-12-22","2026-12-23","2026-12-24","2026-12-25","2026-12-26","2026-12-27"],h=3600;
+function week(list,o={}){const cats={},days=D.map((date,i)=>{const c=list[i]||{};for(const k in c)cats[k]=(cats[k]||0)+c[k]*h;return{date,seconds:Object.values(c).reduce((a,b)=>a+b*h,0),by_category:Object.entries(c).map(([name,s])=>({name,seconds:s*h}))}});
+ const tot=days.reduce((a,d)=>a+d.seconds,0);return{from:o.from||D[0],to:o.to||D[6],before_seconds:(o.before||0)*h,rhythm:["editing","music","gaming","coding"].map((name,i)=>({name,longest_seconds:(2.4+i)*h,hours:Array.from({length:24},(_,k)=>k===[9,22,19,14][i]?90:k===8?20:0)})),before_by_category:[{name:"editing",seconds:12*h},{name:"gaming",seconds:60*h}],week:{days,total_seconds:tot,active_days:days.filter(d=>d.seconds>300).length,by_category:Object.entries(cats).map(([name,seconds])=>({name,seconds})).sort((a,b)=>b.seconds-a.seconds),by_app:o.apps||[{name:"Premiere Pro",seconds:tot*.5}],by_project:o.projects||[],finished:o.fin||[]}}}
+const W=[
+ ["cat",week([{editing:3,music:1},{editing:5,browsing:1},{music:4},{editing:7,chatting:.5},{coding:2,editing:1},{},{}],{before:20,projects:[{name:"Vlog ep 12",app:"Premiere Pro",category:"editing",seconds:12*h},{name:"Pong",app:"Godot",category:"coding",seconds:2*h}],apps:[{name:"FL Studio",category:"music",seconds:5*h}],fin:[{name:"Vlog ep 12 FINAL.mp4",kind:"Finished a video in Premiere Pro"},{name:"a.mp3",kind:"Finished a song in FL Studio"},{name:"b.mp3",kind:"Finished a song in FL Studio"}]})],
+ ["momo",week([{gaming:16},{gaming:18},{gaming:19},{gaming:20},{gaming:20},{gaming:19},{gaming:21.4}],{before:60,projects:[{name:"The extremely long project name that never ends v2 final",category:"gaming",seconds:120.7*h}],fin:[{name:"Another extremely long finished file name here okay.mov"}],from:"2026-12-28",to:"2027-01-03"})],
+ ["shiba",week([{browsing:.8},{chatting:.3},{},{},{},{},{}],{apps:[{name:"Safari",category:"browsing",seconds:.8*h}]})],
+ ["bunny",week([{music:2.1},{music:3},{design:4.2},{},{music:6.6},{music:1},{reading:2,music:1}],{before:20,projects:[{name:"夜のドライブ beat",app:"FL Studio",category:"music",seconds:9*h}],apps:[{name:"FL Studio",category:"music",seconds:14*h}]})],
+ ["raiden",week([{coding:8},{coding:7.2},{coding:9},{coding:5},{coding:6},{},{coding:2}],{before:37,projects:[{name:"desk-pet",category:"coding",seconds:30*h}],fin:[{name:"icon.png"},{name:"b"}]})],
+ ["slime",week([{},{},{},{},{},{},{}])]];
+const w=+new URLSearchParams(location.search).get("w")||270;
+for(const[id,k]of W){const c=Story.draw(k,PixelPet.render(id,{mode:"front",phase:1,tail:0,eyes:"happy",hat:"",wear:""}));c.style.width=w+"px";document.body.append(c)}
+// which days bring the card
+document.title+=" due:"+["2026-12-27T16:00","2026-12-27T18:00","2026-12-28T09:00","2026-12-30T12:00","2026-12-31T12:00"].map(t=>Story.due(new Date(t))).join(",");
+</script>

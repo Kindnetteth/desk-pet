@@ -1,0 +1,44 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Visit check (dev)</title><style>body{margin:0;background:#8fb3a8;overflow:hidden;font:12px monospace}iframe{position:absolute;border:0;background:transparent}#dock{position:absolute;background:#0002}#log{position:absolute;left:8px;top:8px;margin:0;color:#123;white-space:pre-wrap;max-width:900px}</style></head><body><div id="dock"></div><pre id="log"></pre>
+<script>
+window.requestAnimationFrame=(f)=>setTimeout(()=>f(performance.now()),16); // (a background pane draws once a second; timers keep going)
+// Dev tool: a whole visit with the REAL pet.js and visitor.js, each in its own pretend window.
+// Every frame it notes where both pets really are on screen, and counts blinks, jumps and
+// window resizes. ?me=kaze&friend=cat  &act=race|dance|talk
+const q=new URLSearchParams(location.search),W=innerWidth,H=innerHeight,D={x:W/2-300,y:H-70,w:600,h:70};
+Object.assign(dock.style,{left:D.x+"px",top:D.y+"px",width:D.w+"px",height:D.h+"px"});
+const wins={},subs={},mouse={x:+q.get("mx")||60,y:+q.get("my")||60,down:false};let log_=[],resizes={main:0,visitor:0},chatting=false;
+const emit=async(n,p)=>{for(const f of subs[n]||[])setTimeout(()=>f({payload:JSON.parse(JSON.stringify(p||null))}),0)};
+function open(label,url,x,y,w,h){close(label);const f=document.createElement("iframe");wins[label]=f;f.style.visibility=label==="main"?"":"hidden";Object.assign(f.style,{left:x+"px",top:y+"px",width:w+"px",height:h+"px"});
+ class Sz{constructor(a,b){this.width=a;this.height=b}}
+ const mon={name:"A",position:{x:0,y:0},size:{width:W,height:H},scaleFactor:1,workArea:{position:{x:0,y:25},size:{width:W,height:H-25-70}}};
+ const cur={setSize:async()=>{},setPosition:async()=>{},show:async()=>{f.style.visibility=""},hide:async()=>{f.style.visibility="hidden"},outerPosition:async()=>({x:parseFloat(f.style.left),y:parseFloat(f.style.top)}),scaleFactor:async()=>1,startDragging:async()=>{},setTheme:async()=>{},onMoved:async()=>()=>{},listen:async()=>()=>{}};
+ const invoke=async(c,a={})=>{ if(c==="place_window"){const s=f.style;if(parseFloat(s.width)!==a.w||parseFloat(s.height)!==a.h)resizes[label]++;Object.assign(s,{left:a.x+"px",top:a.y+"px",width:a.w+"px",height:a.h+"px"});return}
+  if(c==="pointer")return[mouse.x,mouse.y,mouse.down];if(c==="mouse_down")return mouse.down;if(c==="cursor_pos")return[mouse.x,mouse.y];if(c==="set_passthrough"){f.style.pointerEvents=a.on?"none":"";return}
+  if(c==="visitor_open"){open("visitor","../src/visitor.html",a.x,a.y,a.size,a.size);return}if(c==="visitor_close"){close("visitor");return}
+  if(c==="dock_rect")return{x:D.x,y:D.y,w:D.w,h:D.h};if(["screen_captured","front_fullscreen"].includes(c))return null;if(c==="power_saver")return false;if(c==="window_list")return[];if(c==="pet_on_active_space")return true;
+  if(c==="get_settings"){const s=(await f.contentWindow.demoInvoke(c,a))||{};return{...s,species:q.get("me")||"kaze",visitors:"off",roam:true,size:"m",pet_name:"Me"}}
+  return f.contentWindow.demoInvoke?f.contentWindow.demoInvoke(c,a):null};
+ const T={core:{invoke},event:{listen:async(n,fn)=>{(subs[n]=subs[n]||[]).push(fn);fn.owner=label;return()=>{}},emit},window:{getCurrentWindow:()=>cur,availableMonitors:async()=>[mon],currentMonitor:async()=>mon,primaryMonitor:async()=>mon,LogicalSize:Sz,LogicalPosition:Sz},dpi:{LogicalSize:Sz,LogicalPosition:Sz}};
+ document.body.append(f);
+ fetch(url).then(r=>r.text()).then(h=>{const d=f.contentDocument;f.contentWindow.__TAURI__=T;d.open();f.contentWindow.__TAURI__=T;d.write(h.replace("<head>",'<head><base href="'+new URL("../src/",location.href)+'"><script>window.__TAURI__=parent.__T["'+label+'"];window.requestAnimationFrame=(f)=>setTimeout(()=>f(performance.now()),16);window.cancelAnimationFrame=clearTimeout;<\/script>').replace(/src="(\w+\.js)"/g,'src="$1?t='+Date.now()+'"').replace(/href="(\w+\.css)"/g,'href="$1?t='+Date.now()+'"'));d.close()});
+ (window.__T=window.__T||{})[label]=T;}
+function close(l){if(wins[l]){wins[l].remove();delete wins[l];for(const k in subs)subs[k]=subs[k].filter(f=>f.owner!==l)}}
+open("main","../src/index.html",0,0,144,176);
+const nap=ms=>new Promise(r=>setTimeout(r,ms)),M=c=>wins.main.contentWindow.eval(c);
+const where=l=>{const f=wins[l];if(!f)return null;const d=f.contentDocument,p=d&&d.getElementById("pet-wrap"),st=d&&d.getElementById("stage"),fl=d&&d.getElementById("pet-flip");if(!p||!st)return null;const vis=f.style.visibility!=="hidden"&&+f.contentWindow.getComputedStyle(st).opacity>.99;return{gone:d.getElementById('pet-host').style.visibility==='hidden',x:parseFloat(f.style.left)+parseFloat(p.style.left||0),y:parseFloat(f.style.top)+parseFloat(p.style.top||0),vis,flip:fl.style.transform,mode:l==="main"?M("typeof sprite!==\"undefined\"&&sprite?sprite.state.mode:0"):""}};
+const S0=()=>({blinks:0,jumps:0,flips:0,modes:0,frames:0});const stats={main:S0(),visitor:S0()};let prev={},lastT=0;window.stats=stats;
+(function watch(){for(const l of["main","visitor"]){const w=where(l),p=prev[l],s=stats[l];if(w&&p&&chatting){s.frames++;if(!w.vis&&p.vis)s.blinks++;{const j=Math.hypot(w.x-p.x,w.y-p.y);if(j>45&&w.vis&&p.vis){s.jumps++;(s.at=s.at||[]).push(Math.round(j)+"px/"+Math.round(performance.now()-lastT)+"ms"+(l==="main"&&M("petHost.style.visibility")==="hidden"||p.gone||w.gone?"(smoke)":""))}}if(w.flip!==p.flip)s.flips++;if(w.mode!==p.mode)s.modes++}prev[l]=w}lastT=performance.now();requestAnimationFrame(watch)})();
+const say=t=>{log_.push(t);log.textContent=log_.join("\n")};window.done=false;window.say=say;
+(async()=>{for(let i=0;i<100;i++){await nap(100);try{if(M("!!place&&!!sprite"))break}catch{}}await nap(600);
+ M("clearTimeout(behaveTimer);scheduleBehavior=()=>{};activity={...activity,state:'awake',category:'other',app:''};pickFriend=()=>"+JSON.stringify(q.get("friend")||"cat")+";place=groundAt("+(+q.get("x")||W*.12)+");layout()");await nap(300);
+ const act=q.get("act")||"talk";
+ if(act==="full"){/* the real thing: arrival, greeting, talk, goodbye. &act=full&n=3&me=kaze,hazel swaps pets between visits */const mes=(q.get("me")||"kaze").split(","),N=+q.get("n")||1;M("Math.random0=1;const _h=hostSay,_g=guestSay;hostSay=async(t,ms)=>{parent.say('   '+species()+': '+t);return _h(t,900)};guestSay=async(t,ms)=>{parent.say('   '+visit.id+': '+t);return _g(t,900)};beat=0||(async()=>{});hangOut=async()=>{}".replace("beat=0||(async()=>{});",""));
+  for(let i=0;i<N;i++){const me=mes[i%mes.length];M(`settings.species=${JSON.stringify(me)};settings.pet_name=PETS[${JSON.stringify(me)}].name;sprite.set({species:${JSON.stringify(me)}});applyMood()`);for(const k in stats)stats[k]=S0();chatting=true;say("--- "+me+" is visited, "+M(`JSON.stringify(Friends.of(species(),pickFriend()))`));const ok=await M("startVisit(true)");chatting=false;say("  finished "+ok+" blinks "+stats.main.blinks+"/"+stats.visitor.blinks+" jumps "+JSON.stringify([stats.main.at,stats.visitor.at])+" frames "+stats.main.frames+" place "+M("JSON.stringify([Math.round(place.x),arena,scripted])"));await nap(400)}say("all visits done");return}
+ M(`runVisitTest=1;greet=async()=>{};leave=async()=>{};talk=async()=>{};pickActivity=()=>null;Math.random0=Math.random;hangOut=async()=>{};
+   doVisit=async()=>{};`);
+ M(`window.__script=async(tell)=>{tell(true);for(let i=0;i<3;i++){await hostSay("Hey there, how was your day?",900);await guestSay("Pretty good! I found a really nice nap spot by the window.",900);} tell(false);}`);
+ const p=M(`(async()=>{const old=runVisit;greet=async()=>{await window.__script((on)=>parent.setChat(on));${act==="talk"?"":`visit.act="${act}";parent.setAct(true);await doActivity();parent.setAct(false);`}};return startVisit(true)})()`);
+ const ok=await p;say("visit finished: "+ok);window.done=true;})();
+window.setChat=on=>{chatting=on;const s=JSON.stringify(stats);say(on?`chat starts (resizes so far ${JSON.stringify(resizes)})`:`chat over: ${s} resizes ${JSON.stringify(resizes)}`)};
+window.setAct=on=>{if(on){for(const k in stats)stats[k]=S0();chatting=true;resizes={main:0,visitor:0}}else chatting=false;say(on?"activity starts":`activity over: ${JSON.stringify(stats)} resizes ${JSON.stringify(resizes)}`)};
+</script></body></html>

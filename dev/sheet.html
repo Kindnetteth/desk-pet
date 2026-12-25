@@ -1,0 +1,16 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Outfit sheet (dev)</title>
+<!-- Dev tool: a contact sheet to look over by eye. Rows are items, columns are pets.
+     ?mode=front ?pets=cat,fox ?items=head:cap,head:crown ?px=92 ?phase=0 -->
+<style>body{margin:2px;background:#6a6480}#o{display:grid;gap:1px}canvas{image-rendering:pixelated;background:#b9b3c9;display:block}</style></head><body><div id="o"></div>
+<script>document.write('<script src="../src/pixel.js?t=' + Date.now() + '"><\/script>');</script>
+<script>
+const q = new URLSearchParams(location.search), px = +(q.get("px") || 92), animals = Object.keys(PETS).filter((k) => !PETS[k].person);
+const half = q.get("half"), pets = q.get("pets") ? q.get("pets").split(",") : half ? animals.slice(half === "1" ? 0 : 13, half === "1" ? 13 : 26) : animals;
+const HATS = "beanie,wbeanie,cap,crown,tophat,wizard,witch,party,santa,beret,hardhat,sunhat".split(",").map((h) => "head:" + h);
+const items = q.get("items") ? q.get("items").split(";") : HATS, modes = (q.get("mode") || "stand").split(",");
+const o = document.getElementById("o"); o.style.gridTemplateColumns = `repeat(${pets.length * modes.length},${px}px)`;
+for (const it of items) for (const id of pets) for (const m of modes) {
+  const c = PixelPet.render(id, { mode: m, phase: +(q.get("phase") || 0), tail: 0, eyes: "open", wear: it }), d = document.createElement("canvas");
+  d.width = c.width; d.height = c.height; d.getContext("2d").drawImage(c, 0, 0); d.style.width = d.style.height = px + "px"; d.title = `${id} ${it} ${m}`; o.append(d);
+}
+</script></body></html>

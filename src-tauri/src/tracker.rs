@@ -48,6 +48,8 @@ pub fn start(
     progress: Arc<Mutex<ProgressStore>>,
 ) {
     std::thread::spawn(move || {
+        let mut kinds: HashMap<std::path::PathBuf, Option<&'static str>> = HashMap::new();
+        let mut last_tick = std::time::SystemTime::now();
         let mut last_payload = String::new();
         let mut last_project = String::new();
         let mut busy_secs: u64 = 0;
@@ -55,6 +57,7 @@ pub fn start(
         let mut nudged = false;
         let mut away_since: Option<Instant> = None;
         let mut last_dev: Option<Instant> = None;
+        let mut live_song = crate::ableton::Song::default();
         // app -> the last real project open in it (for plugin windows and dialogs)
         let mut sticky: HashMap<String, (String, Instant)> = HashMap::new();
         // the code project you were last in (any editor / engine), for AI helpers
@@ -62,6 +65,14 @@ pub fn start(
 
         loop {
             std::thread::sleep(Duration::from_secs(TICK));
+            // the computer slept: what was open before isn't one long stretch
+            let tick = std::time::SystemTime::now();
+            if tick.duration_since(last_tick).map_or(true, |d| d.as_secs() > TICK + 40) {
+                if let Ok(mut s) = store.lock() {
+                    s.break_segment();
+                }
+            }
+            last_tick = tick;
             let cfg = match settings.read() {
                 Ok(s) => s.clone(),
                 Err(_) => continue,
@@ -87,6 +98,10 @@ pub fn start(
                 if !skip {
                     let app_name = classify::pretty_app(&raw);
                     let mut category = classify::category(&raw);
+                    if category == "other" {
+                        // not one we know by name: the app itself may say what it is
+                        category = kinds.entry(win.process_path.clone()).or_insert_with(|| classify::says_it_is(&win.process_path)).unwrap_or(category);
+                    }
                     if category == "coding" {
                         last_dev = Some(Instant::now());
                     } else if classify::is_ai_assistant(&raw)
@@ -129,8 +144,15 @@ pub fn start(
                             }
                         }
                     }
+                    // Ableton rarely says which song it is: its log does.
+                    let mut known = false;
+                    if titles_ok && project.is_empty() && crate::ableton::is_live(&raw) {
+                        if let Some(s) = live_song.now() {
+                            (project, known) = (s, true);
+                        }
+                    }
                     // A plugin window, an export dialog, the Save box: still the same project.
-                    if titles_ok && matches!(category, "coding" | "editing" | "design" | "music") {
+                    if titles_ok && !known && matches!(category, "coding" | "editing" | "design" | "music") {
                         if !project.is_empty() {
                             sticky.insert(app_name.clone(), (project.clone(), Instant::now()));
                         } else if win.title.trim().is_empty() || classify::side_window(&raw, &win.title) {
@@ -216,12 +238,12 @@ pub fn start(
                     if mins >= 20 {
                         let msg = if mins >= 120 {
                             format!(
-                                "You're back! You were gone {}h {}m. I missed you 🥹",
+                                "You're back! You were gone {}h {}m. I missed you",
                                 mins / 60,
                                 mins % 60
                             )
                         } else {
-                            format!("Welcome back! You were away {mins} min 👋")
+                            format!("Welcome back! You were away {mins} min")
                         };
                         let t = if mins >= 60 { format!("{}h {}m", mins / 60, mins % 60) } else { format!("{mins} min") };
                         let _ = app.emit("say", json!({ "text": msg, "kind": "back", "t": t }));
@@ -241,7 +263,22 @@ pub fn start(
                     playing,
                 } = match info {
                     Some(i) => i,
-                    None => continue,
+                    None => {
+                        if let Ok(mut s) = store.lock() {
+                            s.break_segment();
+                        }
+                        // back at the desk, but in something that isn't tracked (Desk Pet's own
+                        // window, an ignored app): nothing to count, but do wake the pet up
+                        if last_payload.contains("\"sleepy\"") {
+                            let payload = json!({
+                                "state": "awake", "app": "", "project": "", "category": "other",
+                                "scene": "other", "media": null, "playing": false,
+                            });
+                            last_payload = payload.to_string();
+                            let _ = app.emit("activity", payload);
+                        }
+                        continue;
+                    }
                 };
 
                 let mut greet: Option<(String, serde_json::Value)> = None;
@@ -252,9 +289,9 @@ pub fn start(
                         && !s.seen_today(&app_name, &project)
                     {
                         greet = Some(match s.days_since(&project, 14) {
-                            Some(d) if d >= 3 => (format!("Back to {project} after {d} days! 👀"), json!({ "kind": "project_hi", "project": project, "days": d })),
+                            Some(d) if d >= 3 => (format!("Back to {project} after {d} days!"), json!({ "kind": "project_hi", "project": project, "days": d })),
                             Some(_) => (format!("Ooh, {project} again. Let's go!"), json!({ "kind": "project_again", "project": project })),
-                            None => (format!("New project? {project} ✨"), json!({ "kind": "project_new", "project": project })),
+                            None => (format!("New project? {project}"), json!({ "kind": "project_new", "project": project })),
                         });
                     }
                     s.add_time(&app_name, &project, category, TICK);
@@ -290,7 +327,7 @@ pub fn start(
                     nudged = true;
                     let _ = app.emit(
                         "say",
-                        json!({ "text": format!("You've been going for {} min straight. Stretch break? 🧘", busy_secs / 60), "mood": "tired", "kind": "break", "mins": busy_secs / 60 }),
+                        json!({ "text": format!("You've been going for {} min straight. Stretch break?", busy_secs / 60), "mood": "tired", "kind": "break", "mins": busy_secs / 60 }),
                     );
                 }
 

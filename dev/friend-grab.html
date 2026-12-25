@@ -1,0 +1,42 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Friend grab check (dev)</title>
+<!-- Dev tool: runs the real visitor.js with a pretend screen and mouse, picks the friend up,
+     carries it around, lets go, and checks it stayed under the cursor the whole time. ?src=../src/visitor.js -->
+<link rel="stylesheet" href="../src/style.css"></head><body>
+<div id="stage"><div id="stage-fx"></div><div id="bubble" class="hidden"><div id="bubble-body"></div><div id="bubble-actions"></div></div>
+<div id="pet-wrap" class="mood-idle"><div id="pet-rot"><div id="pet-flip"><div id="pet-host"></div></div></div><div id="sparkles"></div></div></div>
+<pre id="out" style="position:fixed;top:260px;left:10px;color:#fff;background:#222;padding:8px">running</pre>
+<script>
+window.requestAnimationFrame = (f) => setTimeout(f, 16);
+for (const [k, d] of [["innerWidth", "w"], ["innerHeight", "h"]]) Object.defineProperty(window, k, { get: () => W0[d] });
+const W0 = { x: 0, y: 0, w: 0, h: 0 }, mouse = { x: 0, y: 0, down: false }, evts = [], moves = [];
+let onCmd = () => {};
+class Size { constructor(w, h) { this.w = w; this.h = h; } } class Pos { constructor(x, y) { this.x = x; this.y = y; } }
+window.__TAURI__ = {
+  window: { getCurrentWindow: () => ({ setSize: async (s) => { W0.w = s.w; W0.h = s.h; }, setPosition: async (p) => { W0.x = p.x; W0.y = p.y; moves.push({ ...p, t: performance.now() }); }, show: async () => {} }) },
+  dpi: { LogicalSize: Size, LogicalPosition: Pos },
+  event: { emit: async (n, p) => { evts.push(p.evt); }, listen: async (n, f) => { onCmd = (payload) => f({ payload }); } },
+  core: { invoke: async (c, a) => { if (c === "place_window") { const sized = a.w !== W0.w || a.h !== W0.h; Object.assign(W0, a); if (sized) window.dispatchEvent(new Event("resize")); /* (a real window reports its new size) */ moves.push({ ...a, t: performance.now() }); } return c === "pointer" ? [mouse.x, mouse.y, mouse.down] : null; } },
+};
+</script>
+<script src="../src/pixel.js"></script><script src="../src/cover.js"></script><script src="../src/fx.js"></script><script src="../src/moves.js"></script><script src="../src/acts.js"></script><script src="../src/life.js"></script><script src="../src/feel.js"></script><script src="../src/together.js"></script><script src="../src/cosmetics.js"></script><script src="../src/voice.js"></script>
+<script>document.write('<script src="../src/visitor.js?t=' + Date.now() + '"><\/script>');</script>
+<script>
+(async () => {
+  const nap = (ms) => new Promise((r) => setTimeout(r, ms)), log = [], pet = () => { const w = document.getElementById("pet-wrap"); return { x: W0.x + parseFloat(w.style.left), y: W0.y + parseFloat(w.style.top) }; };
+  const fire = (type, extra = {}) => document.getElementById("pet-wrap").dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, buttons: mouse.down ? 1 : 0, screenX: mouse.x, screenY: mouse.y, clientX: mouse.x - W0.x, clientY: mouse.y - W0.y, ...extra }));
+  for (const [name, before] of [["standing", async () => {}], ["talking", async () => { onCmd({ cmd: "say", text: "hello there friend", ms: 9000 }); await nap(400); }], ["mid-chase", async () => { onCmd({ cmd: "chase", t0: Date.now() + 200, id: "race", o: { seed: 5, S: 128, lo: 64, hi: 1636, floor: 1000, dock: null, a: { id: "cat", x: 860 }, b: { id: "frog", x: 1000 }, chaser: "a", home: { a: 860, b: 1000 } } }); await nap(1500); }], ["walking", async () => { onCmd({ cmd: "walk", x: 700, speed: 110, id: "w" }); await nap(500); }]]) {
+    await onCmd({ cmd: "init", species: "frog", S: 128, x: 1000, feet: 1000, facing: 1, area: { x0: 0, x1: 1700, y0: 30 }, stage: { x: 0, y: 360, w: 1700, h: 740 } });
+    await before();
+    const p0 = pet(); mouse.x = Math.round(p0.x + 50); mouse.y = Math.round(p0.y + 70); mouse.down = true;
+    fire("mousedown"); mouse.x += 6; fire("mousemove"); await nap(120);
+    let worst = 0;
+    const gx = pet().x - mouse.x, gy = pet().y - mouse.y;
+    worst = Math.max(Math.abs(gx + 50), Math.abs(gy + 70));
+    for (let i = 0; i < 25; i++) { mouse.x -= 9; mouse.y -= 14; await nap(40); const p = pet(); worst = Math.max(worst, Math.abs(p.x - mouse.x + 50), Math.abs(p.y - mouse.y + 70)); }
+    await nap(200); mouse.down = false; const n = evts.length; for (let i = 0; i < 80 && !evts.slice(n).includes("dropped"); i++) await nap(50);
+    log.push(`${name}: furthest from the cursor ${worst.toFixed(0)}px ${worst <= 16 ? "OK" : "BAD"}; lands on the floor ${Math.abs(pet().y + 128 - 1000) < 2 ? "OK" : "BAD (" + pet().y + ")"}`);
+    onCmd({ cmd: "hush" }); await nap(700); onCmd({ cmd: "stop" }); await nap(200);
+  }
+  document.getElementById("out").textContent = log.join("\n") + "\ndone";
+})();
+</script></body></html>

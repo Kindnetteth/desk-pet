@@ -1,0 +1,37 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Pet gallery (dev)</title>
+<!-- Dev tool: every pet in every pose, with any outfit. Serve the repo root and open /dev/gallery.html
+     ?pets=cat,fox  ?modes=stand,walk  ?wear=head:beanie,neck:scarf  ?items=head:cap,head:crown (item matrix)  ?px=120 -->
+<style>body{margin:0;background:#2a2440;color:#eee;font:12px system-ui;padding:10px}.row{display:flex;gap:4px;align-items:center;margin-bottom:4px}.row b{width:70px}canvas,img{width:96px;height:96px;background:#3a3456;border-radius:6px}.light canvas,.light img{background:#f3ead8}</style></head>
+<body><div id="out"></div>
+<script>for (const f of ["../src/pixel.js"]) document.write('<script src="' + f + "?t=" + Date.now() + '"><\/script>');</script>
+<script>
+const q = new URLSearchParams(location.search);
+const modes = (q.get("modes") || "stand,walk,front,sit,sleep,run,crouch,air,flail,bow").split(",");
+const pets = (q.get("pets") || Object.keys(PETS).join(",")).split(",");
+const wear = q.get("wear") || "";
+const eyes = q.get("eyes") || "open";
+const out = document.getElementById("out");
+if (q.get("light")) document.body.classList.add("light");
+if (q.get("px")) { const st = document.createElement("style"); st.textContent = "canvas,img{width:" + q.get("px") + "px;height:" + q.get("px") + "px}"; document.head.appendChild(st); }
+const errs = [];
+if (q.get("items")) {
+  const cols = (q.get("cols") || "cat:stand,cat:front,bunny:stand,penguin:front,frog:stand,owl:stand,ghost:front,slime:stand,robot:front,corgi:sit,ren:front,sunny:stand").split(",");
+  for (const w of q.get("items").split(",")) {
+    const row = document.createElement("div"); row.className = "row"; row.innerHTML = "<b>" + w + "</b>";
+    for (const col of cols) { const [id, m] = col.split(":"); try { const c = PixelPet.render(id, { mode: m, phase: 2, tail: 1, eyes, wear: w.replace(/;/g, ","), size: 192 }); const img = document.createElement("img"); img.src = c.toDataURL(); img.title = col; row.appendChild(img); } catch (e) { errs.push(w + " " + col + ": " + e.message); } }
+    out.appendChild(row);
+  }
+}
+else for (const id of pets) {
+  const row = document.createElement("div"); row.className = "row"; row.innerHTML = "<b>" + id + "</b>";
+  for (const m of modes) {
+    try {
+      const ph = m === "walk" || m === "run" ? +(q.get("phase") || 2) : 0;
+      const c = PixelPet.render(id, { mode: m, phase: ph, tail: 1, eyes, wear, size: 192 });
+      const img = document.createElement("img"); img.src = c.toDataURL(); img.title = m; row.appendChild(img);
+    } catch (e) { errs.push(id + " " + m + ": " + e.message); const s = document.createElement("span"); s.textContent = "ERR"; row.appendChild(s); }
+  }
+  out.appendChild(row);
+}
+window.__errs = errs;
+</script></body></html>

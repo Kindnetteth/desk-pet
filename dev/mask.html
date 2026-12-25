@@ -1,0 +1,4 @@
+<!doctype html><meta charset="utf-8"><title>Shiro's mask in every pose (dev)</title><style>body{margin:0;background:#cfd8dc;font:11px sans-serif}div{display:inline-block;text-align:center}canvas{image-rendering:pixelated;display:block;width:256px;height:256px}</style><script src="../src/acts.js"></script><body><script>
+fetch("../src/pixel.js?"+Date.now()).then(r=>r.text()).then(t=>{(0,eval)(t);
+for(const [m,p,e] of [["front",1,"open"],["front",1,"happy"],["front",1,"closed"],["k:shiro.mask",14,"open"],["k:shiro.release",26,"focus"],["stand",1,"open"],["run",0,"open"],["tuck",1,"open"],["tuck",2,"open"],["sleep",1,"sleep"],["k:bow",6,"closed"],["walk",2,"open"]]){const s=PixelPet.render("shiro",{mode:m,phase:p,tail:0,eyes:e,wear:""}),d=document.createElement("div"),c=document.createElement("canvas");c.width=c.height=64;c.getContext("2d").drawImage(s,0,0);d.append(c,m+" "+p);document.body.append(d)}})
+</script>
