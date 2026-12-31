@@ -100,6 +100,12 @@ function row(label, desc, control, extraClass = "") {
     h("div", { class: "txt" }, h("div", { class: "lbl" }, label), desc ? h("div", { class: "desc" }, desc) : null),
     control ? h("div", { class: "ctl" }, control) : null);
 }
+function handRow() {
+  const el = row("Hand me new files", "Downloads, screenshots and exports", toggle("hand_files"));
+  // (screenshots that are only copied never become a file: say so, or it looks broken)
+  Promise.resolve(invoke("shots_copied")).then((yes) => { if (yes === true) el.querySelector(".desc").textContent = "Downloads and exports. Your Mac copies screenshots instead of saving them, so there's no file to hand over."; }).catch(() => {});
+  return el;
+}
 function section(title, ...rows) {
   return h("section", { class: "sec" }, h("h2", {}, title), h("div", { class: "card" }, rows.filter(Boolean)));
 }
@@ -694,7 +700,7 @@ function homeSections() {
     section("Tracking",
       screenPermRow(),
       row("Cheer when I finish something", null, toggle("celebrate_exports")),
-      row("Hand me new files", "Downloads, screenshots and exports", toggle("hand_files")),
+      handRow(),
       row("Open at login", null, loginToggle())),
     backupSection(),
     updateSection(),

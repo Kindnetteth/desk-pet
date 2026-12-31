@@ -109,7 +109,9 @@ window.Talks = (() => {
     const opts = []; for (const a of ["h", "g"]) for (const kind in ASK) (both[a][kind] || []).forEach((x) => opts.push({ a, kind, x }));
     const q = fresh(opts, (o) => `f:${id[o.a]}:${o.x.slice(0, 26)}`, m), b = q.a === "h" ? "g" : "h", mood = both[b].m, kind = q.kind === "does" ? "likes" : q.kind;
     const plain = q.x.replace(/\s*\.$/, ""), l = fill(fresh(ASK[q.kind], (_, i) => `a:${q.kind}${i}`, m), q.kind === "news" || q.kind === "brag" || q.kind === "odd" ? q.x : plain, q.a).map(([w, t]) => [w, t.replace(/([.!?…])\.$/, "$1")]);
-    l.push([b, fresh(MOOD[mood][kind], (_, i) => `m:${mood}${kind}${i}`, m)]);
+    // the answer: mostly its very own, now and then one its temper shares
+    const mine = window.Lines ? window.Lines.row(T(id[b]), kind === "fears" ? "fear" : "re") : [];
+    l.push([b, mine.length && Math.random() < 0.75 ? fresh(mine, (_, i) => `y:${id[b]}${kind === "fears" ? "f" : "r"}${i}`, m) : fresh(MOOD[mood][kind], (_, i) => `m:${mood}${kind}${i}`, m)]);
     if (RECALL[q.kind]) F.mark(host, guest, (p) => { p.know = p.know || {}; p.know[id[q.a] + ":" + q.kind] = { x: plain, at: Date.now() }; });
     save(m); return { lines: l, id: "fact" };
   }

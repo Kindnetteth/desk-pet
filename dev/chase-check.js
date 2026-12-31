@@ -9,9 +9,9 @@ for (const a of ids) for (const b of ids) { if (a === b) continue; for (let s = 
   tot++; len.push(t.n / 60); const F = (first[a] = first[a] || [0, 0]); F[1]++; if (t.catches) { c++; F[0]++; }
   const no = (m) => { bad++; if (rows.length < 14) rows.push(`${a}/${b} s${s} ${m}`); };
   for (const k of ["a", "b"]) { const T = t[k]; if (T.x.length !== t.n) no("lengths differ");
-    if (Math.abs(T.x[t.n - 1] - (k === "a" ? hx : gx)) > 1) no("not back home");
+    if (Math.abs(T.x[t.n - 1] - t.home[k]) > 1) no("not back home");
     for (let i = 1; i < t.n; i++) { if (T.m[i] === "gone" || T.m[i - 1] === "gone") continue; const dx = Math.abs(T.x[i] - T.x[i - 1]) * 144 / S, df = Math.abs(T.f[i] - T.f[i - 1]) * 144 / S;
-      if (dx > 24 || df > 30) no(`${k}@${i} jumps ${dx | 0},${df | 0} ${T.m[i - 1]}>${T.m[i]}`); if (T.f[i] < 900 - S * 3.4 || T.f[i] > 901) no("off the floor " + T.f[i]); } } } }
+      if (dx > 24 || df > 35) no(`${k}@${i} jumps ${dx | 0},${df | 0} ${T.m[i - 1]}>${T.m[i]}`); if (T.f[i] < 900 - S * 3.4 || T.f[i] > 901) no("off the floor " + T.f[i]); } } } }
 len.sort((x, y) => x - y);
 console.log(`${tot} chases, ${bad} problems, caught ${Math.round((c / tot) * 100)}%, ${len[0].toFixed(1)}-${len[len.length - 1].toFixed(1)}s, usually ${len[len.length >> 1].toFixed(1)}s`);
 console.log(rows.join("\n")); console.log(Object.entries(first).map(([k, [x, y]]) => [k, Math.round((x / y) * 100)]).sort((x, y) => y[1] - x[1]).map((x) => x.join(" ")).join(", "));

@@ -179,6 +179,64 @@ window.Life = (() => {
   const wiggle = function* (P, A, sec) { for (let i = 0; i < sec * 60; i++) { P.rec(A, "crouch", 0, Math.round(Math.sin(i / 2.4) * 3), "focus"); yield; } };
   const twist = function* (P, A, n) { for (let k = 0; k < n; k++) { const d = A.d; yield* P.path(A, 0.24, (q) => { if (q >= 0.5) A.d = -d; return { up: Math.sin(q * Math.PI) * P.S * 0.1, m: "stand", e: "happy" }; }); A.lift = null; A.up = 0; } }; // (a little jump, and it's facing the other way)
   const shaking = function* (P, A, what) { P.puff(A, what); for (let i = 0; i < 48; i++) { P.rec(A, "stand", 0, Math.round(Math.sin(i * 1.05) * 6 * Math.min(1, i / 8, (48 - i) / 14)), "closed"); yield; } };
+  // ...and one thing nobody else does. Its signature: this is how you know who it is with your eyes half shut
+  const shuffle = function* (P, A, x, px) { yield* P.go(A, x, { px }); };
+  const OWN = {
+    // pushes something slowly off an edge only it can see, looking right at you
+    cat: ["knock", "room", function* (P, A, home, far, d) { A.d = d; const p = P.toss(A, "coin", { x: 24, y: 4, vx: 0, vy: 0, rest: 9 }); yield* P.wait(A, 0.9, "sit", "open"); let x = p.x, q = p;
+      for (let k = 0; k < 2; k++) { q.take(); q = P.toss(A, "coin", { x: 24 + k * 7, y: 4, vx: 26, vy: 20, rest: 9 }); yield* P.wait(A, 0.22, "crouch", "focus"); yield* P.wait(A, 0.8, "front", "open"); }
+      q.take(); q = P.toss(A, "coin", { x: 38, y: 5, vx: 190, vy: 150, g: 620, bounce: 0.5, rest: 1.6 }); yield* P.wait(A, 0.3, "crouch", "focus"); yield* P.wait(A, 0.5, "front", "surprised"); A.d = -d; yield* P.wait(A, 1.5, "sit", "closed"); }],
+    // sees something that isn't there. Then it's gone, and so is the cat
+    blackcat: ["omen", "spot", function* (P, A) { A.d = -A.d; yield* P.wait(A, 1.6, "sit", "open"); yield* P.wait(A, 0.5, "stand", "surprised"); P.puff(A, "gloom"); yield* P.wait(A, 0.9, "crouch", "focus"); P.puff(A, "smoke"); yield* P.gone(A, 0.8, A.x); P.puff(A, "smoke"); A.d = -A.d; yield* P.wait(A, 1.6, "sit", "closed"); }],
+    // throws its own stick, brings it back, forgets why
+    shiba: ["fetch", "room", function* (P, A, home, far, d) { A.d = d; yield* hopUp(P, A, 0.16, 0.26); const p = P.toss(A, "bone", { x: 28, y: 10, vx: 210, vy: 190, g: 600, bounce: 0.4, rest: 4 }); yield* P.fetch(A, p, "happy"); yield* P.go(A, home); const q = P.toss(A, "bone", { x: 26, y: 6, vx: 6, vy: 0, rest: 3 }); yield* P.wait(A, 0.7, "bow", "happy"); yield* P.wait(A, 1, "sit", "open"); P.puff(A, "question", "front"); yield* P.wait(A, 1, "front", "open"); }],
+    // out one way, back the other, and nobody saw a thing
+    fox: ["scheme", "room", function* (P, A, home, far, d) { A.d = d; yield* P.wait(A, 0.6, "sit", "focus"); P.puff(A, "dots", "sit"); yield* P.wait(A, 1.1, "sit", "closed"); P.puff(A, "bulb", "sit"); yield* P.wait(A, 0.6, "sit", "surprised"); yield* P.go(A, home + d * P.S * 0.8, { px: 70 }); A.d = -d; yield* P.wait(A, 0.5, "crouch", "focus"); A.d = d; yield* P.wait(A, 0.4, "crouch", "focus"); yield* P.leap(A, home + d * P.S * 1.7, P.S * 0.45, "pounce"); yield* P.go(A, home); yield* P.wait(A, 0.9, "sit", "happy"); }],
+    // its hoard: three coins, and it lies down on every one
+    dragon: ["hoard", "spot", function* (P, A) { const L = []; for (let k = 0; k < 3; k++) { P.puff(A, "dirt"); L.push(P.toss(A, "coin", { x: 20 + k * 2, y: 8, vx: -10 - k * 16, vy: 170 + k * 12, g: 620, bounce: 0.35, rest: 6 })); yield* P.wait(A, 0.42, "bow", "focus"); } yield* P.wait(A, 0.7, "stand", "happy"); A.sq = 0.8; yield* P.wait(A, 2, "sleep", "closed"); P.puff(A, "sparkle"); for (const p of L) p.take(); yield* P.wait(A, 0.8, "front", "happy"); }],
+    // thump, thump. Freeze. All clear
+    bunny: ["thump", "spot", function* (P, A) { for (const n of [2, 3]) { for (let k = 0; k < n; k++) { yield* P.path(A, 0.15, (q) => ({ up: Math.sin(q * Math.PI) * P.S * 0.05, m: "stand", e: "focus" })); A.up = 0; A.sq = 0.92; P.puff(A, "dust"); yield* P.wait(A, 0.07, "crouch", "focus"); } yield* P.wait(A, 0.8, "front", "surprised"); A.d = -A.d; } yield* P.wait(A, 0.6, "sit", "happy"); }],
+    // finds the perfect pebble and presents it, like penguins do
+    penguin: ["present", "room", function* (P, A, home, far, d) { A.d = d; const p = P.toss(A, "pebble", { x: 86, y: 4, vx: 0, vy: 0, rest: 9 }); yield* P.wait(A, 0.5, "stand", "surprised"); yield* P.fetch(A, p, "happy"); yield* shuffle(P, A, home, 85); P.toss(A, "pebble", { x: 22, y: 6, vx: 8, vy: 30, rest: 3.2 }); yield* P.wait(A, 1.1, "bow", "closed"); P.puff(A, "heart", "front"); yield* P.wait(A, 1.4, "front", "happy"); }],
+    // sits, and sits, and SNAP
+    frog: ["snap", "spot", function* (P, A) { P.puff(A, "bug"); yield* P.wait(A, 1.7, "sit", "closed"); yield* P.wait(A, 0.3, "crouch", "focus"); yield* P.path(A, 0.42, (q) => ({ up: Math.sin(q * Math.PI) * P.S * 0.62, m: "air", e: "surprised" })); land(P, A); yield* P.wait(A, 0.5, "crouch", "closed"); A.sq = 1.1; yield* P.wait(A, 1.2, "sit", "happy"); }],
+    // full speed, then the legs go four ways
+    corgi: ["sploot", "room", function* (P, A, home, far, d) { yield* wiggle(P, A, 0.4); yield* P.go(A, home + d * P.S * 1.1, { through: true }); const x0 = A.x; yield* P.path(A, 0.7, (q, i) => ({ x: x0 + d * P.S * 0.6 * (1 - (1 - q) ** 2), keep: 1, m: "sleep", e: "happy", fx: i % 7 === 0 ? "dust" : null })); A.v = 0; A.sq = 0.82; yield* P.wait(A, 1.8, "sleep", "happy"); yield* hopUp(P, A, 0.14, 0.24); yield* P.go(A, home); }],
+    // arms up, as big as it gets. It isn't very big
+    redpanda: ["bigbear", "spot", function* (P, A) { yield* P.wait(A, 0.4, "stand", "surprised"); const h = P.top(A, "front") / 2; yield* P.path(A, 1.3, (q, i) => ({ m: "front", up: 0, r: Math.sin(i / 4) * 3, mid: h, e: "focus" })); for (let k = 0; k < 2; k++) { A.sq = 1.13; yield* P.wait(A, 0.5, "front", "focus"); } yield* P.path(A, 0.3, (q) => ({ m: "sit", r: -26 * Math.sin(q * Math.PI), e: "surprised" })); yield* P.wait(A, 1.2, "sit", "closed"); }],
+    // one for now, one for later, one for much later
+    hamster: ["stuff", "spot", function* (P, A) { for (let k = 0; k < 4; k++) { const p = P.toss(A, "pebble", { x: 20, y: 12, vx: 4, vy: 60, rest: 4 }); yield* P.wait(A, 0.34, "sit", "surprised"); p.take(); for (let i = 0; i < 20; i++) { A.sq = 1 - 0.04 * (k + 1) + Math.sin(i / 1.6) * 0.03; P.rec(A, "sit", 0, 0, "closed"); yield; } } A.sq = 0.82; yield* P.wait(A, 0.9, "front", "surprised"); P.puff(A, "crumbs", "front"); yield* hopUp(P, A, 0.1, 0.2); yield* P.wait(A, 0.8, "sit", "happy"); }],
+    // something lands on its head. This changes nothing
+    capybara: ["unmoved", "spot", function* (P, A) { yield* P.wait(A, 0.8, "sit", "closed"); const top = P.top(A, "sit") + 4, p = P.toss(A, "ball", { x: 7, y: top + 40, vx: 0, vy: 0, g: 420, rest: 5 }); for (let i = 0; i < 26; i++) { P.rec(A, "sit", 0, 0, "closed"); yield; } p.take(); P.toss(A, "ball", { x: 7, y: top, vx: 46, vy: 105, g: 420, bounce: 0.5, rest: 1.8 }); A.sq = 0.93; yield* P.wait(A, 0.9, "sit", "open"); yield* P.wait(A, 2.2, "sit", "closed"); }],
+    // the itch no tree can hide from
+    bear: ["scratch", "spot", function* (P, A) { yield* P.wait(A, 0.4, "front", "focus"); for (let i = 0; i < 130; i++) { A.sq = 1.03 + Math.sin(i / 5) * 0.06; P.rec(A, "front", 0, Math.sin(i / 5 + 1) * 4, i < 70 ? "focus" : "closed"); yield; } A.sq = 1; yield* P.wait(A, 0.6, "front", "happy"); yield* P.wait(A, 1.2, "sleep", "closed"); }],
+    // peeks. Too much. Peeks again
+    ghost: ["peek", "room", function* (P, A, home, far, d) { const { S } = P; for (const x of [home + d * S * 0.9, home + d * S * 0.3]) { yield* P.gone(A, 0.7, x); A.d = -A.d; yield* P.wait(A, 0.75, "front", "surprised"); } yield* P.gone(A, 0.9, home); P.puff(A, "heart", "front"); yield* P.wait(A, 1.2, "front", "closed"); yield* P.wait(A, 0.5, "front", "happy"); }],
+    // very sure of where it's going. It isn't there
+    duck: ["march", "room", function* (P, A, home, far, d) { for (const [k, x] of [[0, home + d * P.S * 1.2], [1, home + d * P.S * 0.3], [2, home + d * P.S * 0.9]]) { yield* P.go(A, x, { px: 150 }); if (k < 2) { P.puff(A, "question", "front"); yield* P.wait(A, 0.55, "front", "open"); } } P.puff(A, "bang"); yield* P.path(A, 0.3, (q) => ({ m: "stand", r: -12 * Math.sin(q * Math.PI), e: "surprised" })); yield* P.go(A, home); }],
+    // tries to sit. Keeps going
+    panda: ["topple", "room", function* (P, A, home, far, d) { A.d = d; yield* P.wait(A, 0.6, "sit", "happy"); const x0 = A.x, w = Math.min(P.S * 0.5, Math.max(0, d > 0 ? x0 - P.lo : P.hi - x0)), mid = P.top(A, "sit") / 2; yield* P.path(A, 0.5, (q) => ({ m: "sit", r: -14 * Math.sin(q * Math.PI), e: "surprised" })); yield* P.path(A, 1, (q) => ({ x: x0 - d * w * q, keep: 1, r: -360 * q, mid, m: "sit", e: "surprised" })); land(P, A); yield* P.wait(A, 1.3, "sit", "open"); yield* P.wait(A, 1.1, "sit", "closed"); yield* shuffle(P, A, home, 60); }],
+    // so fluffy it comes down late
+    sheep: ["cloud", "spot", function* (P, A) { yield* P.wait(A, 0.3, "crouch", "happy"); for (const h of [0.3, 0.55]) { yield* P.path(A, 1 + h, (q) => ({ up: Math.sin(q * Math.PI) * P.S * h, r: Math.sin(q * Math.PI * 2) * 5, m: "air", e: "closed" })); A.up = 0; A.sq = 0.88; yield* P.wait(A, 0.3, "stand", "happy"); } yield* P.wait(A, 0.9, "sit", "happy"); }],
+    // nose down, tail up: there's something good under here
+    pig: ["truffle", "room", function* (P, A, home, far, d) { A.d = d; const x0 = A.x; yield* P.path(A, 1.9, (q, i) => ({ x: x0 + d * P.S * 1.1 * q, m: "bow", r: Math.sin(i / 3) * 3, p: (i >> 3) % 4, e: "focus" })); A.v = 0; P.puff(A, "bang"); yield* P.wait(A, 0.35, "bow", "surprised"); for (let k = 0; k < 3; k++) { P.puff(A, "dirt"); yield* P.wait(A, 0.2, "bow", "focus"); } const p = P.toss(A, "ball", { x: 24, y: 6, vx: 10, vy: 190, g: 620, bounce: 0.35, rest: 3 }); yield* P.fetch(A, p, "happy"); P.puff(A, "crumbs"); yield* P.wait(A, 1.2, "sit", "closed"); P.puff(A, "heart", "front"); yield* P.wait(A, 0.6, "front", "happy"); yield* stroll(P, A, home); }],
+    // nods off, catches itself, nods off, gives in
+    koala: ["tip", "spot", function* (P, A) { yield* P.wait(A, 0.7, "sit", "open"); P.puff(A, "zz", "sit"); for (const [t, r] of [[1.1, 9], [1.4, 13]]) { yield* P.path(A, t, (q) => ({ m: "sit", r: r * q * q * A.d, e: "closed" })); yield* P.path(A, 0.16, (q) => ({ m: "sit", r: r * (1 - q) * A.d, e: "surprised" })); yield* P.wait(A, 0.35, "sit", "open"); } yield* P.path(A, 0.9, (q) => ({ m: "sit", r: 12 * q * q * A.d, e: "closed" })); land(P, A); A.sq = 0.8; P.puff(A, "zz", "sleep"); yield* P.wait(A, 2, "sleep", "closed"); yield* P.wait(A, 0.6, "sit", "open"); }],
+    // washes everything first. Even money
+    raccoon: ["wash", "room", function* (P, A, home, far, d) { A.d = d; const x = home + d * P.S * 0.6; P.mark(A, "puddle", x); yield* P.wait(A, 0.4, "stand", "focus"); for (let k = 0; k < 3; k++) { for (let i = 0; i < 26; i++) { P.rec(A, "bow", 0, Math.sin(i / 1.8) * 3, "focus"); yield; } P.mark(A, "splash", x); } const p = P.toss(A, "coin", { x: 24, y: 20, vx: 0, vy: 150, g: 560, rest: 2 }); yield* P.wait(A, 0.8, "sit", "surprised"); p.take(); A.d = -d; yield* P.wait(A, 0.4, "crouch", "focus"); A.d = d; yield* P.wait(A, 0.9, "sit", "happy"); }],
+    // swims through the air as if it were water
+    axolotl: ["float", "room", function* (P, A, home, far, d) { const { S } = P, x0 = A.x; for (const [a, b, s] of [[0, 1.1, d], [1.1, 0, -d]]) { A.d = s; yield* P.path(A, 1.9, (q, i) => ({ x: x0 + d * S * (a + (b - a) * q * q * (3 - 2 * q)), keep: 1, up: S * (0.34 + 0.09 * Math.sin(i / 11)) * Math.min(1, q * 5, (1 - q) * 5), r: Math.sin(i / 11 + 1) * 7, m: "air", e: "happy", fx: i % 34 === 0 ? "heart" : null })); A.up = 0; } yield* P.wait(A, 0.9, "front", "happy"); }],
+    // high steps, chin up, and a bow for the crowd
+    unicorn: ["parade", "room", function* (P, A, home, far, d) { for (const s of [d, -d]) { A.d = s; for (let k = 0; k < 4; k++) { const x0 = A.x; yield* P.path(A, 0.34, (q) => ({ x: x0 + s * P.S * 0.32 * q, keep: 1, up: Math.sin(q * Math.PI) * P.S * 0.13, r: -7 * Math.sin(q * Math.PI), m: "walk", p: k % 4, e: "closed" })); A.up = 0; if (k % 2) P.puff(A, "sparkle"); } yield* P.wait(A, 0.25, "stand", "closed"); } yield* P.wait(A, 1.2, "bow", "closed"); yield* P.wait(A, 0.6, "front", "happy"); }],
+    // the head goes round. All of it. Then a long, slow blink
+    owl: ["swivel", "spot", function* (P, A) { for (const t of [0.7, 0.5, 0.9]) { yield* P.wait(A, t, "stand", "open"); yield* P.wait(A, 0.12, "front", "open"); A.d = -A.d; } for (let i = 0; i < 60; i++) { P.rec(A, "front", 0, 22 * Math.sin((Math.min(1, i / 24) * Math.PI) / 2) * A.d, i > 34 && i < 50 ? "closed" : "surprised"); yield; } yield* P.wait(A, 0.4, "front", "open"); A.sq = 0.92; yield* P.wait(A, 1.1, "front", "closed"); }],
+    // lets itself go, oozes over there, pulls itself together
+    slime: ["melt", "room", function* (P, A, home, far, d) { const x0 = A.x; for (const [a, b] of [[0, 0.8], [0.8, 0]]) { A.d = Math.sign(b - a) * d; for (let i = 0; i < 84; i++) { const q = i / 84, k = Math.min(1, q * 4, (1 - q) * 4); A.x = x0 + d * P.S * (a + (b - a) * q * q * (3 - 2 * q)); A.sq = 1 - 0.58 * k; P.rec(A, "stand", 0, 0, "closed"); yield; } A.sq = 1.2; yield* P.wait(A, 0.5, "stand", "surprised"); } P.puff(A, "goo"); yield* P.wait(A, 0.6, "front", "happy"); }],
+    // measures the floor. Twice. Dances about the result
+    robot: ["survey", "room", function* (P, A, home, far, d) { A.d = d; for (let k = 0; k < 3; k++) { yield* P.go(A, home + d * P.S * 0.42 * (k + 1), { px: 80 }); P.puff(A, k < 2 ? "dots" : "bulb", "stand"); yield* P.wait(A, 0.5, "stand", "focus"); } for (let i = 0; i < 72; i++) { A.sq = i % 24 < 12 ? 1.06 : 0.94; P.rec(A, "front", 0, i % 48 < 24 ? 8 : -8, "happy"); yield; } A.sq = 1; yield* P.go(A, home, { px: 90 }); }],
+  };
+  const OWN_WHY = { cat: "bored alone opened working", blackcat: "late alone opened", shiba: "fresh bored back", fox: "bored alone opened", dragon: "finished saved late", bunny: "mouse opened thrown", penguin: "back finished won", frog: "alone bored music", corgi: "fresh back finished", redpanda: "mouse opened lost", hamster: "alone bored saved",
+    capybara: "alone bored thrown mouse", bear: "morning alone bored", ghost: "back mouse opened", duck: "bored opened fresh", panda: "thrown bored morning", sheep: "fresh music finished", pig: "alone bored morning", koala: "late alone bored", raccoon: "late saved bored", axolotl: "music fresh alone", unicorn: "finished won back", owl: "mouse opened late", slime: "lost bored morning", robot: "opened alone finished" };
   const MIX = {
     cat: "ball stalk bug snub stretch tail flop butterfly zoom", blackcat: "stalk snub stretch bug boo:3 flop butterfly", shiba: "ball tail zoom sniff dig roll shake butterfly", fox: "ball stalk leaps:5 bug sniff loot:4 tail butterfly",
     dragon: "ball ember fly stretch flop zoom butterfly", bunny: "ball binky zoom sniff dig:4 flop butterfly", penguin: "ball belly splash:5 shake butterfly", frog: "leaps bug calm splash flop",
@@ -187,7 +245,7 @@ window.Life = (() => {
     sheep: "fence flop stretch shake butterfly", pig: "ball roll sniff dig shake flop loot:4", koala: "halfway flop stretch calm butterfly", raccoon: "ball loot stalk dig sniff boo:2 tail",
     axolotl: "roll splash calm ball butterfly", unicorn: "gallop fly:3 stretch shake butterfly", owl: "fly calm snub:4 flop shake bug", slime: "ball split roll bug flop", robot: "reboot ball sniff shake butterfly",
   };
-  for (const id in MIX) { ACTS[id] = {}; for (const k of MIX[id].split(" ")) { const [n, w] = k.split(":"), g = G[n]; if (g) ACTS[id][n] = [w ? +w : g[0], g[1], g[2]]; } }
+  for (const id in MIX) { ACTS[id] = {}; for (const k of MIX[id].split(" ")) { const [n, w] = k.split(":"), g = G[n]; if (g) ACTS[id][n] = [Math.min(6, w ? +w : g[0]), g[1], g[2]]; } const o = OWN[id]; if (o) ACTS[id][o[0]] = [14, o[1], o[2]]; } // (its own thing comes up most)
 
   // ---------------------------------------------------------------- why it does things
   // Nothing happens out of nowhere: every action has a cause, and every pet answers the same cause
@@ -240,7 +298,7 @@ window.Life = (() => {
     fence: bored alone finished
     snub: lost left
     honk: opened mouse back`);
-  const why = (id, act) => (WHY[id] || PAWS)[act] || ["bored"];
+  const why = (id, act) => (OWN[id] && OWN[id][0] === act ? OWN_WHY[id].split(" ") : (WHY[id] || PAWS)[act]) || ["bored"];
 
   // ---------------------------------------------------------------- poses: ways of standing, not things to do
   // It gets into one, holds it (breathing, blinking) for as long as it suits the moment, and gets
@@ -278,9 +336,12 @@ window.Life = (() => {
     return got;
   }
   // a small celebration anyone can do: a jump for joy (what it sets off is up to you: o.party)
+  const PACE = { cat: 1.1, blackcat: 1.2, shiba: 0.85, fox: 0.95, dragon: 1, bunny: 0.8, penguin: 1.05, frog: 1.2, corgi: 0.7, redpanda: 1.15, hamster: 0.65, capybara: 1.4, bear: 1.3, ghost: 1.1, duck: 0.75, panda: 1.3, sheep: 1.1, pig: 1, koala: 1.45, raccoon: 0.85, axolotl: 1, unicorn: 1.05, owl: 1.25, slime: 1, robot: 0.95 };
   const PARTY = [0, "spot", function* (P, A) { if (A.person) return yield* P.clip(A, "joy"); yield* hopUp(P, A, 0.34, 0.42); yield* hopUp(P, A, 0.2, 0.32); yield* P.wait(A, 0.9, "front", "happy"); }];
   function make(o) {
     const P = window.Moves.stage(o), { S } = P, A = P.mk("a", o.id, o.x, 1), fits = (d) => (d > 0 ? o.hi - o.x : o.x - o.lo), more = fits(1) > fits(-1) ? 1 : -1, d = fits(-more) > S * 3.4 && P.rand() < 0.5 ? -more : more; // (either way, if there's room)
+    // everyone at their own pace: a corgi's pause is over before a koala's has started
+    if (!A.person) { const k = PACE[o.id] || 1, w = P.wait; P.wait = (B, t, ...r) => w(B, t * k, ...r); }
     P.lo = o.lo; P.hi = o.hi; const far = o.x + d * Math.min(fits(d), S * (2.6 + P.rand() * 1.5)), a = o.act === "party" ? PARTY : (ACTS[o.id] || {})[o.act] || Object.values(ACTS[o.id])[0]; A.d = a[1] === "spot" ? o.d || d : d;
     P.run([A, (function* () { yield* a[2](P, A, o.x, far, d); if (Math.abs(A.x - o.x) > 2) yield* P.go(A, o.x, { px: 120 }); A.x = o.x; A.up = 0; A.lift = null; A.f = P.gy(A.x); yield* P.wait(A, 0.08); yield* P.settle(A); })()]);
     if (o.party) P.fx.push({ i: 16, who: "a", name: o.party, x: o.x, f: P.gy(o.x), d: 1 });

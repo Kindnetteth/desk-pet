@@ -69,7 +69,7 @@ async function frameWin(wx, wy, ww, wh, apply) {
       try { await T.core.invoke("place_window", { x: wx, y: wy, w: ww, h: wh }); } catch {}
       if (drawn) await drawn;
     };
-    if (resized && was && sprite && !held && window.Cover) return window.Cover.during({ x: was.x + (parseFloat(wrap.style.left) || 0), y: was.y + (parseFloat(wrap.style.top) || 0), S, canvas: sprite.canvas, flip: facing < 0, el: stage }, go);
+    if (resized && was && sprite && !held && window.Cover) return window.Cover.during({ ...window.Cover.spot(was, wrap, sprite.canvas), S, canvas: sprite.canvas, flip: facing < 0, el: stage }, go);
     return go();
   });
 }
@@ -89,7 +89,6 @@ async function toStrip() {
     }
   })();
 }
-function leaveStrip() { strip = null; setPass(false); }
 const walkFrame = (dy) => setWin(x - S / 2, feet - S - dy);
 // (macOS draws no frames at all for a hidden window, so never wait on them for long:
 // that kept visiting friends invisible for their whole visit)
@@ -128,17 +127,18 @@ async function gesture(name) {
   petHost.style.translate = ""; if (me === gestN && !playing) pose({});
 }
 // my half of a chase: worked out from the same seed as your pet's half, played on the same clock
-let playing = 0, playN = 0;
+let playing = 0, playN = 0, quit = false; // (quit: your pet got picked up, so stop at the next step on the floor)
 async function chase(o, t0, id) {
   const me = ++playN;
   if (held || !strip) { emit("arrived", { id }); return; }
   walking = false; clearTimeout(walkTimer);
   if (bubbleOpen) hideBubble();
-  playing = me;
+  playing = me; quit = false;
   if (o.scene !== "exit") homeX = o.home.b;
   const track = window.Moves.make(o);
+  if (track.home && o.scene === "tag") homeX = track.home.b;
   window.Moves.warm(species, track.b, { hat: state.hat, wear: state.wear });
-  let at = null;
+  let at = null, stopped = false;
   await window.Moves.play(track, "b", t0, (q) => {
     at = q; x = q.x;
     setFacing(q.d);
@@ -147,14 +147,15 @@ async function chase(o, t0, id) {
     petHost.style.rotate = q.r ? q.r + "deg" : "";
     petHost.style.scale = q.q && q.q !== 1 ? `${2 - q.q} ${q.q}` : "";
     setWin(q.x - S / 2, q.f - S);
-  }, (q) => stageFx(q), () => playing === me && strip && !held);
+    if (quit && o.scene !== "exit" && o.scene !== "enter" && q.m !== "gone" && Math.abs(q.f - feet) < 3) stopped = true;
+  }, (q) => stageFx(q), () => playing === me && strip && !held && !stopped);
   petHost.style.visibility = "";
   petHost.style.rotate = "";
   petHost.style.scale = "";
   const mine = playing === me;
   if (mine && o.scene === "exit") { petHost.style.visibility = "hidden"; playing = 0; emit("arrived", { id }); return; } // (gone home)
   if (mine) playing = 0;
-  if (mine && at && !held) { pose({ mode: "stand", eyes: "open" }); if (afterWalk) { const a = afterWalk; afterWalk = null; if (a.facing) setFacing(a.facing); } layout(); }
+  if (mine && at && !held) { pose({ mode: "stand", eyes: "open" }); if (afterWalk) { const a = afterWalk; afterWalk = null; if (a.facing) setFacing(a.facing); } if (stopped) walk(homeX, 130, "home"); else layout(); }
   emit("arrived", { id });
 }
 const stageFx = (q) => { if (strip) window.Fx.cue({ layer: $("#stage-fx"), over: stage, x: strip.x, y: strip.y, S, sprite: () => sprite.canvas }, q); };
@@ -318,6 +319,8 @@ T.event.listen("visitor-cmd", async (e) => {
     }
     case "chase": chase(c.o, c.t0, c.id); break;
     case "walk": walk(c.x, c.speed || 110, c.id); break;
+    case "quit": quit = true; break;
+    case "home": homeX = c.x; break; // (it lives on the other side now)
     case "stop": walking = false; clearTimeout(walkTimer); pose({ mode: "stand" }); break;
     case "pose":
       // mid-walk (or being carried) I keep facing where I'm going: turning around now would
@@ -358,14 +361,12 @@ window.addEventListener("mouseup", () => {
 });
 
 async function carry(grab) {
-  held = true; window.Cover.drop();
+  held = true;
   playing = 0;
-  const from = { x: (strip ? strip.x : ws.x) + off.x, y: (strip ? strip.y : ws.y) + off.y };
-  leaveStrip();
+  const box = strip; // (it's carried and thrown inside its strip, which covers the whole screen: no window ever changes)
+  if (!box) window.Cover.drop();
   walking = false; clearTimeout(walkTimer);
   if (bubbleOpen) { bubbleSeq++; bubbleOpen = false; bubble.classList.add("hidden"); clearTimeout(hideTimer); clearInterval(typeTimer); wrap.classList.remove("talking"); }
-  // shrink the window to just the pet, right where it is, before following the cursor
-  await setWin(from.x, from.y);
   pose({ mode: "front", eyes: "surprised" }); // held: looking at you, dangling
   wrap.classList.add("held");
   emit("grabbed");
@@ -374,7 +375,8 @@ async function carry(grab) {
     let p = null;
     try { p = await T.core.invoke("pointer"); } catch {}
     if (!p || p[2] !== true) break; // let go (or can't tell)
-    const wx = p[0] - grab.x, wy = p[1] - grab.y; // (logical points already)
+    let wx = p[0] - grab.x, wy = p[1] - grab.y; // (logical points already)
+    if (box) { wx = clamp(wx, box.x - S * 0.3, box.x + box.w - S * 0.7); wy = clamp(wy, box.y, box.y + box.h - S * 0.8); }
     samples.push({ x: wx, y: wy, t: performance.now() });
     if (samples.length > 40) samples.shift();
     await setWin(wx, wy);
@@ -394,16 +396,16 @@ async function carry(grab) {
       if (Math.hypot(ax, ay) > best) { best = Math.hypot(ax, ay); vx = ax; vy = ay; }
     }
   }
-  await fly(ws.x, ws.y + headPad(), clamp(vx, -2600, 2600), clamp(vy, -2600, 2600)); // (the window starts headPad above the pet)
+  await fly((box || ws).x + off.x, (box || ws).y + off.y, clamp(vx, -2600, 2600), clamp(vy, -2600, 2600));
   held = false;
-  await toStrip();
-  emit("dropped");
+  if (!strip) await toStrip();
+  emit("dropped", { x });
   pose({ mode: "stand", eyes: "open" });
   // back over to the host
   const go = pendingWalk || { speed: 120, id: "home" };
   pendingWalk = null;
   await sleep(500);
-  walk(homeX, go.speed, go.id);
+  if (!held) walk(homeX, go.speed, go.id);
 }
 
 // fall (or fly) back down to the floor: bonk off the screen edges, bounce, skid

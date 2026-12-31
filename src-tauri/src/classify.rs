@@ -316,7 +316,7 @@ pub fn category(app: &str) -> &'static str {
         "office"
     } else if has(DOCUMENTS) || has(NOTES) {
         "writing"
-    } else if has(&["spotify", "music", "evermusic", "vox", "tidal", "soundcloud", "podcasts", "audible", "deezer", "qobuz"]) {
+    } else if has(&["spotify", "music", "evermusic", "vox", "tidal", "soundcloud", "podcasts", "audible", "deezer", "qobuz", "eko"]) {
         // listening, not making
         "listening"
     } else if has(&[
@@ -790,7 +790,7 @@ pub fn is_video_app(app: &str) -> bool {
 
 pub fn is_audio_app(app: &str) -> bool {
     let l = app.to_lowercase();
-    ["spotify", "music", "tidal", "soundcloud", "podcasts", "audible", "deezer", "qobuz"]
+    ["spotify", "music", "tidal", "soundcloud", "podcasts", "audible", "deezer", "qobuz", "eko"]
         .iter()
         .any(|w| mentions(&l, w))
 }
@@ -833,7 +833,7 @@ fn is_app_or_site(s: &str) -> bool {
         "iina", "vlc", "quicktime", "infuse", "plex", "mpv", "movist", "elmedia", "netflix",
         "youtube", "twitch", "disney+", "prime video", "hulu", "hbo max", "paramount+", "peacock",
         "crunchyroll", "apple tv", "spotify", "music", "tidal", "soundcloud", "podcasts",
-        "audible", "deezer", "qobuz", "google chrome", "chrome", "safari", "firefox", "arc",
+        "audible", "deezer", "qobuz", "eko", "google chrome", "chrome", "safari", "firefox", "arc",
         "microsoft edge", "brave", "opera",
     ]
     .iter()
@@ -1673,6 +1673,12 @@ mod tests {
         assert_eq!(category("Music"), "listening");
         assert_eq!(category("Apple Music"), "listening");
         assert_eq!(category("YouTube Music"), "listening");
+        assert_eq!(category("EKO"), "listening");
+        assert_eq!(category("rekordbox"), "music"); // (has "eko" in it, but it's for making)
+        assert_eq!(media("EKO", "EKO"), None);
+        assert_eq!(media("EKO", "EKO Mini"), None);
+        assert_eq!(project("EKO", "EKO"), "");
+        assert_eq!(project("Code", "main.rs — Better EKO — Visual Studio Code"), "Better EKO"); // building it is still work
         assert_eq!(category("Kindle"), "reading");
         assert_eq!(pretty_app("IINA"), "IINA");
         assert_eq!(pretty_app("VLC"), "VLC");

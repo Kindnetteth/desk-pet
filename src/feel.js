@@ -11,7 +11,7 @@ window.Feel = (() => {
     sweet: "soft", cozy: "soft", shy: "soft", fluffy: "soft", smiley: "soft", mystic: "odd", blob: "odd", robot: "odd", witch: "odd", proper: "grand", majestic: "grand", wise: "grand", captain: "grand", vampire: "grand", zen: "calm", chill: "calm", sleepy: "calm", bamboo: "calm", drowsy: "calm" };
   const ease = (q) => q * q * (3 - 2 * q), bump = (q, a = 0.25, b = 0.3) => ease(Math.min(1, q / a, (1 - q) / b));
   // ---- small parts. r leans, sq squashes (under 1) or stretches (over 1), up lifts
-  const hold = function* (P, A, sec, m, e, { r = 0, sq = 1, a, b, shake = 0 } = {}) { const n = Math.round(sec * 60); for (let i = 0; i < n; i++) { const k = bump(i / n, a, b); A.sq = 1 + (sq - 1) * k; A.sv = 0; P.rec(A, m, 0, r * k + (shake ? Math.sin(i * 1.3) * shake * k : 0), e); yield; } A.sq = 1; };
+  const hold = function* (P, A, sec, m, e, { r = 0, sq = 1, a, b, shake = 0 } = {}) { const n = Math.round(sec * 60 * (A.slow || 1)); r *= A.big || 1; sq = 1 + (sq - 1) * (A.big || 1); for (let i = 0; i < n; i++) { const k = bump(i / n, a, b); A.sq = 1 + (sq - 1) * k; A.sv = 0; P.rec(A, m, 0, r * k + (shake ? Math.sin(i * 1.3) * shake * k : 0), e); yield; } A.sq = 1; };
   const nod = function* (P, A, n = 1, m = "stand", e = "closed") { for (let k = 0; k < n; k++) yield* hold(P, A, 0.36, m, e, { r: 7 * A.d, sq: 0.96, a: 0.4, b: 0.5 }); };
   const around = function* (P, A, n, each = 0.09) { for (let k = 0; k < n * 4; k++) { if (k % 2) A.d = -A.d; yield* P.wait(A, each, k % 2 ? "front" : "stand", "happy"); } };
   const jump = function* (P, A, h, sec, e = "happy") { yield* hold(P, A, 0.16, "crouch", e, { sq: 0.86, a: 0.9, b: 0.1 }); const n = Math.round(sec * 60); for (let i = 1; i <= n; i++) { const q = i / n; A.lift = 4 * q * (1 - q) * P.S * h; A.sq = 1 + 0.12 * (1 - 2 * q) * (q < 0.5 ? 1 : 0); P.rec(A, "air", 0, 0, e); yield; } A.lift = null; A.up = 0; yield* hold(P, A, 0.2, "crouch", e, { sq: 0.8, a: 0.12, b: 0.85 }); };
@@ -21,6 +21,9 @@ window.Feel = (() => {
   const seq = (...parts) => function* (P, A) { for (const g of parts) yield* g(P, A); };
   const H = (...x) => (P, A) => hold(P, A, ...x);
 
+  // the same temper, but never the same pet: how long it takes over things, and how big it makes them
+  const PACE = { cat: [1.1, 0.8], fox: [0.85, 1], raccoon: [0.75, 1.2], shiba: [0.9, 1.3], dragon: [1.1, 1.4], corgi: [0.7, 1.25], hamster: [0.6, 0.9], duck: [0.72, 1.5], pig: [1, 1.1], bunny: [0.75, 0.9], redpanda: [1.1, 1], ghost: [1.25, 0.7], sheep: [1, 1.2], axolotl: [0.85, 1.35],
+    blackcat: [1.3, 0.8], slime: [1, 1.5], robot: [0.8, 0.75], penguin: [1, 0.8], unicorn: [1.15, 1.25], owl: [1.35, 0.9], frog: [1.1, 0.9], capybara: [1.35, 0.6], bear: [1.2, 1.2], panda: [1.05, 1.35], koala: [1.5, 1] };
   const ANIMAL = {
     win: {
       dry: [seq(H(0.35, "front", "open"), H(1, "front", "closed", { sq: 1.06 }), H(0.4, "front", "happy")), seq((P, A) => { A.d = -A.d; return hold(P, A, 0.9, "sit", "closed"); }, (P, A) => { A.d = -A.d; return hold(P, A, 0.7, "sit", "happy"); }), seq((P, A) => nod(P, A, 2), H(0.6, "front", "happy")), seq(H(0.7, "bow", "closed"), H(0.7, "sit", "happy"))],
@@ -74,7 +77,7 @@ window.Feel = (() => {
   const moodOf = (id) => MOODS[window.Voice.voiceOf(id)] || "soft";
   // n picks one version (for looking at them); left out, a fresh one is chosen
   function make({ id, kind, S, d = 1, n }) {
-    const P = window.Moves.stage({ S, seed: 1 + Math.floor(Math.random() * 1e6), lo: -S, hi: S, floor: 0, dock: null }), A = P.mk("a", id, 0, d), who = PERSON[id];
+    const P = window.Moves.stage({ S, seed: 1 + Math.floor(Math.random() * 1e6), lo: -S, hi: S, floor: 0, dock: null }), A = P.mk("a", id, 0, d), who = PERSON[id], [slow, big] = PACE[id] || [1, 1]; A.slow = slow; A.big = big;
     const L = who ? who[kind] || who.small : ANIMAL[kind][moodOf(id)], g = L[(n ?? choose(id + kind, L.length)) % L.length];
     P.run([A, (function* () { if (who) for (const c of g.split(" ")) yield* P.clip(A, c); else yield* g(P, A); A.d = d; A.lift = null; A.up = 0; A.sq = 1; yield* P.wait(A, 0.05, "front"); })()]);
     return { n: A.t.x.length, a: A.t, fx: P.fx, of: L.length };

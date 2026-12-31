@@ -335,6 +335,16 @@ pub fn start(
                     );
                 }
 
+                // the song a player announced (it may well be playing behind your work), else the
+                // one in the front window's title. Never for an app you told us to ignore.
+                let heard = crate::nowplaying::now().filter(|p| {
+                    let l = p.app.to_lowercase();
+                    cfg.track_projects && !cfg.ignore_apps.iter().any(|i| !i.trim().is_empty() && l.contains(&i.trim().to_lowercase()))
+                });
+                let (song, artist, music) = match heard {
+                    Some(p) => (p.song, p.artist, p.app),
+                    None => (song, String::new(), String::new()),
+                };
                 payload = json!({
                     "state": "awake",
                     "app": app_name,
@@ -347,6 +357,8 @@ pub fn start(
                     "edited": edited,
                     "call": call,
                     "song": song,
+                    "artist": artist,
+                    "music": music,
                 });
             }
 

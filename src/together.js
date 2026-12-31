@@ -47,8 +47,19 @@ window.Together = (() => {
         (function* () { for (let k = 0; k < rounds; k++) { const n = R(34 - k * 4); yield* P.wait(B, n / 60, "stand", "focus"); if (slip && k === rounds - 1) { P.puff(B, "question"); yield* meet(B); yield* oops(P, B); return; } yield* STEPS[steps[k]](P, B, n, -1); B.d = -side; } yield* meet(B); yield* proud(P, B); })()];
     } else if (kind === "leap") { // leapfrog, away and back
       const gap = Math.abs(B.x - A.x), ahead = side > 0 ? o.hi - B.x : B.x - o.lo, behind = side > 0 ? A.x - o.lo : o.hi - A.x, go = ahead >= behind ? side : -side, n = Math.max(1, Math.min(4, Math.floor(Math.max(ahead, behind) / gap)));
-      let front = go === side ? B.x : A.x; const part = (M, me) => (function* () { for (let k = 0; k < n; k++) { yield* meet(M, "crouch", "happy"); if (k % 2 === me) { const to = Math.max(o.lo, Math.min(o.hi, front + go * gap)); yield* P.leap(M, to, S * 0.85, "hop"); M.v = 0; front = M.x; } else yield* P.wait(M, 0.75, "crouch", k % 2 ? "happy" : "surprised"); M.d = go; } yield* meet(M); yield* P.go(M, M === A ? o.a.x : o.b.x); })();
-      parts = go === side ? [part(A, 0), part(B, 1)] : [part(A, 1), part(B, 0)];
+// whoever's at the back hops over; the other one keeps its head down until they've landed
+      const other = (M) => (M === A ? B : A), hop = function* (M) { const Q = other(M); M.d = sgn(Q.x - M.x); if (Math.abs(Q.x - M.x) < S) yield* P.stepBack(M, Q.x - M.d * S * 1.1); if (P.w.over(M, Q, "hop", 2.1)) { while (M.air || M.roll > 0) { P.step(M, 0, 0); yield; } } M.v = 0; Q.duck = 0; M.d = go; };
+      const down = function* (M, n0, e) { for (let i = 0; i < 60 * 4 && !(at[other(M).who] >= n0); i++) { P.rec(M, "crouch", 0, 0, e); yield; } };
+      const fits = (x) => x > o.lo && x < o.hi, ends = (M) => { const Q = other(M), back = (M.x - Q.x) * go < 0 ? M : Q; return [back, back === M ? Q : M]; };
+      const turn = function* (M, J, e) { if (J === M) yield* hop(M); else { M.d = sgn(J.x - M.x); yield* down(M, at[M.who] + 1, e); } M.d = go; };
+      const part = (M) => (function* () {
+        for (let k = 0; k < n; k++) { yield* meet(M, "crouch", "happy"); const [back, lead] = ends(M); if (!fits(lead.x + go * S * 1.2)) break; yield* turn(M, back, k % 2 ? "happy" : "surprised"); }
+        yield* meet(M);
+        // the wrong way round for going home? One more, back over (against the wall it's the front one that hops)
+        if ((A.x - B.x) * (o.a.x - o.b.x) < 0) { const [back, lead] = ends(M); yield* turn(M, fits(lead.x + go * S * 1.2) ? back : lead, "happy"); yield* meet(M); }
+        // and back, whoever's in front setting off first
+        const home = M === A ? o.a.x : o.b.x, d = sgn(home - M.x), Q = other(M); if (Math.abs(home - M.x) > 2 && (Q.x - M.x) * d > 0) yield* P.wait(M, 0.35, "stand", "happy"); yield* P.go(M, home, { px: 230 }); })();
+      parts = [part(A), part(B)];
     } else if (kind === "stare") { // nobody blink
       winner = P.rand() < 0.5 ? "a" : "b"; const len = 2.6 + P.rand() * 2.4;
       const part = (M) => (function* () { yield* meet(M); const n = R(len * 60); for (let i = 0; i < n; i++) { const k = i / n; P.rec(M, "stand", 0, k > 0.45 ? Math.sin(i * 1.4) * 2.2 * k : 0, k > 0.8 && M.who !== winner ? "surprised" : "focus"); yield; } if (M.who !== winner) { yield* P.wait(M, 0.35, "stand", "closed"); P.puff(M, "sweat"); yield* P.wait(M, 1.1, "sit", "dizzy"); } else { yield* P.wait(M, 0.6, "stand", "focus"); yield* proud(P, M); } })();

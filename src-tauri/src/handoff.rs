@@ -43,6 +43,17 @@ fn shots_dir() -> Option<PathBuf> {
         dirs::picture_dir().map(|p| p.join("Screenshots")).filter(|p| p.is_dir())
     }
 }
+/// Set to copy screenshots instead of saving them? Then there's never a file to hand over.
+#[tauri::command]
+pub fn shots_copied() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        let out = std::process::Command::new("defaults").args(["read", "com.apple.screencapture", "target"]).output();
+        out.map_or(false, |o| String::from_utf8_lossy(&o.stdout).trim() == "clipboard")
+    }
+    #[cfg(not(target_os = "macos"))]
+    false
+}
 /// macOS marks its own screenshots, whatever language their names are in.
 #[cfg(target_os = "macos")]
 fn is_shot(p: &Path) -> bool {

@@ -697,7 +697,7 @@
     enter_learning: ["Study time! I'll sit with you.", "Ooh, learning something?", "Brain gains. Let's go.", "Back in {app}. You've got this."],
     enter_gamedev: ["{app} time!", "Game dev mode", "Building a game? Let's go."],
     enter_gamedev_project: ["Back on {project} in {app}", "{project} time!", "Let's make {project} even better."],
-    enter_listening: ["Ooh, what's on?", "Break time? Enjoy it.", "Mind if I watch too?"],
+    enter_listening: ["Ooh, what's on?", "Break time? Enjoy it.", "Mind if I listen too?"],
     enter_watching: ["Ooh, something to watch?", "I'll get comfy. Don't mind me.", "Screen time. I'll be right here."],
     enter_movie: ["Movie night?", "Ooh, a movie. I'm in.", "No spoilers. I'm watching too.", "A film! I'll be quiet."],
     enter_episode: ["An episode? One more won't hurt.", "Ooh, which episode is this?", "I'll try not to spoil anything.", "Show time. I'm invested."],
@@ -773,6 +773,7 @@
     file_long: ["Still on {file}? It's going to be so good.", "An hour in {file}. You really care about this one.", "You and {file}. Name a better duo."],
     session_done: ["Good session on {project}. {t}.", "{t} on {project}. That's a real chunk of work.", "Done with {project} for now? {t}. Nice."],
     after_call: ["How'd the call go?", "That was a long one. You good?", "Call's over? I was so quiet. Did you notice?", "Phew. Calls are a lot."],
+    song_again: ["{song} again? Good.", "{song} is having a day.", "You really like {song}."],
     song: ["Ooh, {song}. Good one.", "{song}! Turn it up.", "I like this one. {song}, right?", "{song}… you have good taste."],
     // watching together (in the moment only — titles are never stored)
     watch_media: ["Ooh, {title}. Good pick.", "They're watching {title}. Shh.", "Movie night! I'm not moving.", "I love this part. Wait, which part is this?", "{title}! I've heard good things."],
@@ -836,15 +837,21 @@
   }
 
   function voiceOf(species) { return VOICE_OF[species] || "sassy"; }
-  function has(key, species) { return !!(OWN[voiceOf(species)][key] || SHARED[key]); }
+  function has(key, species) { return !!(ownFor(voiceOf(species), key) || SHARED[key]); }
+  // its own words: the ones above, then the ones about your day (lines.js)
+  function ownFor(v, key) { return OWN[v][key] || (window.Lines ? window.Lines.get(v, key) : null); }
+  const WHEN = { fact_week_top: "this week", fact_exports: "this week", fact_today_top: "today", done_many: "today" };
 
   function line(species, key, vars = {}) {
     const v = voiceOf(species);
-    const own = OWN[v][key];
-    let pool = own || SHARED[key];
+    const all = { part: partOfDay(), clock: clock(), when: WHEN[key] || "today", ...vars };
+    if (key === "break" && vars.mins) all.t = `${vars.mins} min`;
+    // a line is only good if we know everything it wants to say
+    const known = (L) => { const k = L && L.filter((s) => [...s.matchAll(/\{(\w+)\}/g)].every(([, n]) => { const x = all[n] ?? all[n.toLowerCase()]; return x != null && x !== ""; })); return k && k.length ? k : null; };
+    const own = known(ownFor(v, key));
+    let pool = own || known(SHARED[key]) || SHARED[key];
     if (key === "idle" && window.Talks) pool = [...(own || []), ...window.Talks.idle(species)];
     if (!pool || !pool.length) return null;
-    const all = { part: partOfDay(), clock: clock(), ...vars };
     let options = pool.filter((s) => !recent.includes(fill(s, all)));
     if (!options.length) options = [...pool].sort((a, b) => recent.lastIndexOf(fill(a, all)) - recent.lastIndexOf(fill(b, all))).slice(0, Math.max(1, pool.length >> 1)); // (all said: the ones from longest ago)
     const tpl = pick(options);

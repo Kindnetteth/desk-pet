@@ -14,11 +14,16 @@ window.Cover = (() => {
     g.drawImage(canvas, 0, 0, c.width, c.height);
     return c.toDataURL("image/png").split(",")[1];
   }
+  // exactly where it's drawn right now, mid-hop or squashed too (`c`: its canvas; null = its whole box)
+  function spot(win, wrap, c) {
+    const r = (c || wrap).getBoundingClientRect(), b = wrap.getBoundingClientRect();
+    return r.width > 1 && r.width < b.width * 1.25 && r.height < b.height * 1.25 ? { x: win.x + r.left, y: win.y + r.top, w: r.width, h: r.height } : { x: win.x + b.left, y: win.y + b.top, w: b.width, h: b.height };
+  }
   async function during(o, change) {
     if (!T || !o.canvas || up || (o.el && getComputedStyle(o.el).opacity !== "1")) return change();
     const me = ++turn; up = true;
     try {
-      if (!(await call("cover_show", { x: o.x, y: o.y, w: o.S, h: o.S, png: picture(o) }))) return await change();
+      if (!(await call("cover_show", { x: o.x, y: o.y, w: o.w || o.S, h: o.h || o.S, png: picture(o) }))) return await change();
       if (me !== turn) { call("cover_hide"); return await change(); } // (picked up while the picture was still on its way)
       await frames(2);
       if (me === turn) await call("cover_veil", { on: true });
@@ -31,7 +36,7 @@ window.Cover = (() => {
   }
   // picked up in the middle of it: back to the real thing at once
   function drop() { if (!up) return; turn++; up = false; call("cover_veil", { on: false }); call("cover_hide"); }
-  return { during, drop };
+  return { during, drop, spot };
 })();
 
 // A window changes size one step at a time. Ask again while it's still busy and only the newest
@@ -46,5 +51,6 @@ window.WinQueue = () => {
     try { await job(true); }
     finally { busy = false; const n = next; next = null; if (n) run(n.resizes, n.job).finally(() => n.wait.forEach((f) => f())); }
   }
-  return { run, get busy() { return busy; } };
+  const idle = async () => { for (let i = 0; i < 40 && busy; i++) await new Promise((r) => setTimeout(r, 16)); };
+  return { run, idle, get busy() { return busy; } };
 };

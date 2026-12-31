@@ -8,6 +8,7 @@ mod cover;
 mod dock;
 mod handoff;
 mod hobbies;
+mod nowplaying;
 mod progress;
 mod screen;
 mod store;
@@ -1204,6 +1205,7 @@ fn main() {
             ax_status,
             watch_ride,
             hand_over,
+            handoff::shots_copied,
             files_there,
             ax_request,
             get_progress,
@@ -1309,6 +1311,7 @@ fn main() {
             update::start(app.handle().clone(), data_dir.clone(), settings.clone());
 
             let recent: tracker::Recent = Default::default();
+            nowplaying::listen();
             tracker::start(
                 app.handle().clone(),
                 store.clone(),

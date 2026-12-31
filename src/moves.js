@@ -56,6 +56,34 @@ window.Moves = (() => {
       const rise = Math.max(h, (A.f - gy(to)) + S * 0.22), vy = Math.sqrt(2 * A.g * rise), T = (vy + Math.sqrt(Math.max(0, vy * vy + 2 * A.g * (gy(to) - A.f)))) / A.g;
       A.vy = -vy; A.v = clamp((to - A.x) / T, -1.55 * A.top, 1.55 * A.top); A.air = { t: 0, T, style }; if (Math.abs(A.v) > 20) A.d = sgn(A.v); A.sq = 1.13; puff(A, "dust");
     };
+    // Two bodies: this close side by side is touching, and this much higher is properly over it.
+    const near = S * 0.66, clearOf = (B) => S * (B.person ? 0.84 : 0.7), stopping = (B) => (B.v * B.v) / (2.7 * B.acc) * sgn(B.v || 1);
+    // Jump over B and come down well past it, or not at all: the whole arc is tried out first (B ducks and brakes meanwhile).
+    const over = (A, B, style = "flip", max = 1.75) => {
+      if (A.air || A.roll > 0 || B.air || B.roll > 0 || A.gone > 0 || B.gone > 0 || Math.abs(B.x - A.x) < near) return false;
+      const d = sgn(B.x - A.x), end = clamp(B.x + stopping(B), o.lo, o.hi), to = end + d * S * 1.15; if (to < o.lo || to > o.hi || (to - A.x) * d < S) return false;
+      for (let h = 0.95; h <= max; h += 0.1) {
+        const rise = Math.max(S * h, A.f - gy(to) + S * 0.22), vy = Math.sqrt(2 * A.g * rise), T = (vy + Math.sqrt(Math.max(0, vy * vy + 2 * A.g * (gy(to) - A.f)))) / A.g, v = (to - A.x) / T; if (Math.abs(v) > 1.5 * A.top) continue;
+        let x = A.x, f = A.f, y = -vy, bx = B.x, bv = B.v, ok = true;
+        for (let i = 0; i < HZ * 2; i++) { x += v * DT; y += A.g * DT; f += y * DT; const a = B.acc * 1.35 * DT; bv += clamp(-bv, -a, a); bx = clamp(bx + bv * DT, o.lo, o.hi); if (y > 0 && f >= gy(x)) { ok = Math.abs(x - bx) > S * 0.9; break; } if (Math.abs(x - bx) < near && gy(bx) - f < clearOf(B)) { ok = false; break; } }
+        if (ok) { leap(A, to, S * h, style); B.duck = 1; return true; }
+      }
+      return false;
+    };
+    // the one being jumped over: head down, skidding to a stop, then a look round to see where they went
+    const duck = (B, A) => {
+      const a = B.acc * 1.35 * DT; B.v += clamp(-B.v, -a, a); B.x = clamp(B.x + B.v * DT, o.lo, o.hi); settle(B); if (B.cd > 0) B.cd -= DT;
+      if (Math.abs(B.v) > 150 * u && n % 4 === 0) puff(B, "dust");
+      if (B.duck === 1 && !A.air) B.duck = 1 + DT; // (they've landed)
+      if (B.duck > 1) { B.duck += DT; if (B.duck > 1.1) B.d = sgn(A.x - B.x); if (B.duck > 1.24) B.duck = 0; return rec(B, "stand", 0, 0, "surprised"); }
+      return rec(B, Math.abs(B.v) > 200 * u && SLIDE[B.id] ? "slide" : "crouch", 0, 0, "surprised");
+    };
+    // nobody ever stands inside somebody else: whoever's behind keeps its distance
+    const apart = (B, A) => { // B gives way to A
+      if (A.gone > 0 || B.gone > 0) return false; const dx = B.x - A.x; if (Math.abs(dx) >= near || Math.abs(A.f - B.f) >= clearOf(A.f > B.f ? A : B)) return false;
+      const d = sgn(dx), want = clamp(A.x + d * near, o.lo, o.hi), k = 13 * u; B.x += clamp(want - B.x, -k, k); if (B.v * d < 0) B.v = Math.abs(A.v) > 1 && A.v * B.v > 0 ? sgn(B.v) * Math.min(Math.abs(A.v), Math.abs(B.v)) : 0;
+      return true;
+    };
     // feet find the ground, scrambling up an edge it didn't quite clear
     const settle = (A) => { const d = gy(A.x) - A.f; A.f += d < 0 && d > -22 * u ? d : clamp(d, -13 * u, 13 * u); };
     // one 60th of a second of running (or braking) toward direction `dir`; top = speed to aim for
@@ -75,11 +103,14 @@ window.Moves = (() => {
         return rec(A, hov || A.kind === "board" ? "run" : "air", 0, A.person ? 0 : clamp(Math.atan2(A.vy, Math.abs(A.v) + 260 * u) * 40, -18, 18));
       }
       if (A.roll > 0) { A.roll -= DT; A.x = clamp(A.x + A.v * DT, o.lo, o.hi); settle(A); const ph = Math.floor((1 - A.roll / 0.34) * 8); if (A.roll <= 0) A.roll = 0; return rec(A, "tuck", clamp(ph, 0, 7)); }
+      // one at a time over a step, and never up or down onto somebody: hold back while the other one's in the air close by, or right where I'd land
+      const M = A.mind; if (M && dir && (M.air ? Math.abs(M.x - A.x) < S * 2.6 : !A.home && (M.x - A.x) * dir > 0 && Math.abs(M.x - A.x) < S * 2.1)) { const L = A.x + sgn(A.v || dir) * (S * 0.42 + Math.abs(A.v) * 0.2); if (Math.abs(gy(L) - gy(A.x)) > 6) { dir = 0; if (Math.abs(A.v) < 20 * u) { A.v = 0; A.held = n; settle(A); return rec(A, "stand"); } } }
       const want = dir * top * (A.boost > 0 ? 1.4 : 1), turning = dir && A.v * dir < -40 * u, brake = !dir;
       const a = A.acc * (turning || brake ? 1.35 : 1) * DT; A.v += clamp(want - A.v, -a, a);
       // a step up or down (the Dock): jump it
       const look = A.x + sgn(A.v) * (S * 0.3 + Math.abs(A.v) * 0.12), dy = gy(look) - gy(A.x);
-      if (Math.abs(dy) > 6 && Math.abs(A.v) > 60 * u && !hov) { leap(A, A.x + sgn(A.v) * Math.max(S * 0.9, Math.abs(A.v) * 0.42), Math.max(S * 0.3, -dy + S * 0.25), rand() < 0.7 ? "flip" : "hop"); return rec(A, "crouch"); }
+      if (Math.abs(dy) > 6 && Math.abs(A.v) > 60 * u && !hov) { const s0 = sgn(A.v), far = Math.max(S * 0.9, Math.abs(A.v) * 0.42), aim = A.aim != null && (A.aim - A.x) * s0 > S * 0.4 && Math.abs(A.aim - A.x) < far * 1.4; // (going somewhere close by: it comes down right there)
+        leap(A, aim ? A.aim : A.x + s0 * far, Math.max(S * 0.3, -dy + S * 0.25), A.aim == null && rand() < 0.7 ? "flip" : "hop"); return rec(A, "crouch"); }
       A.x += A.v * DT; if (A.x < o.lo || A.x > o.hi) { A.x = clamp(A.x, o.lo, o.hi); A.v = 0; }
       A.dist += Math.abs(A.v) * DT; settle(A);
       const sp = Math.abs(A.v);
@@ -110,24 +141,27 @@ window.Moves = (() => {
     // each one's own trick for catching up (or getting away)
     const special = (A, R, fleeing) => {
       A.cd = 1.1 + rand() * 0.9;
+      // chasing: never further than just behind where the other one will be (0 = too close for tricks)
+      const reach = (sec, far) => { if (fleeing) return far; const d = sgn(R.x - A.x), gap = (R.x + R.v * sec - A.x) * d - S * 1.05; return gap < S * 0.7 ? 0 : Math.min(far, gap); };
+      const lunge = (far, h, style) => { const k = reach(0.55, far); if (!k) { A.boost = 0.4; return; } leap(A, A.x + A.d * k, h, style); };
       if (A.kind === "ninja") {
-        if (!A.vanished && rand() < 0.45) { // smoke bomb: gone, and back on the other side
+        if (!A.vanished && rand() < 0.45 && Math.abs(clamp(R.x + R.v * 0.3 + sgn(R.x - A.x) * S * 1.7, o.lo, o.hi) - (R.x + R.v * 0.3)) > S * 1.5) { // smoke bomb: gone, and back on the other side
           A.vanished = 1; puff(A, "smoke"); A.gone = 0.3; const side = sgn(R.x - A.x);
-          A.x = clamp(R.x + R.v * 0.3 + side * S * (fleeing ? 2 : 1.25), o.lo, o.hi); A.d = fleeing ? side : -side; A.v = fleeing ? side * A.top * 0.5 : 0; A.f = gy(A.x); return; }
-        return leap(A, A.x + A.d * Math.max(S * 1.5, Math.abs(A.v) * 0.55), S * 0.7, "flip");
+          A.x = clamp(R.x + R.v * 0.3 + side * S * (fleeing ? 2 : 1.7), o.lo, o.hi); A.d = fleeing ? side : -side; A.v = fleeing ? side * A.top * 0.5 : 0; A.f = gy(A.x); return; }
+        return lunge(Math.max(S * 1.5, Math.abs(A.v) * 0.55), S * 0.7, "flip");
       }
-      if (A.kind === "wisp" && !A.vanished && rand() < 0.5) { // apart into flames, and together again a little further on
-        A.vanished = 1; puff(A, "wisps-out"); A.gone = 0.35; A.x = clamp(A.x + A.d * S * 1.8, o.lo, o.hi); A.f = gy(A.x); return; }
+      if (A.kind === "wisp" && !A.vanished && rand() < 0.5 && reach(0.35, S * 1.8)) { // apart into flames, and together again a little further on
+        A.vanished = 1; puff(A, "wisps-out"); A.gone = 0.35; A.x = clamp(A.x + A.d * reach(0.35, S * 1.8), o.lo, o.hi); A.f = gy(A.x); return; }
       if (A.kind === "storm" && !A.vanished && rand() < 0.6) { // one blink, and it's further along
-        const x0 = A.x, x1 = clamp(x0 + A.d * S * 1.6, o.lo, o.hi); if (Math.abs(x1 - x0) < S * 0.8) { A.boost = 0.3; return; }
+        const x0 = A.x, x1 = clamp(x0 + A.d * reach(0.05, S * 1.6), o.lo, o.hi); if (Math.abs(x1 - x0) < S * 0.8) { A.boost = 0.3; return; }
         A.vanished = 1; puff(A, "ghost"); fx.push({ i: n, who: A.who, name: "zip", x: x0, f: A.f, d: A.d, len: (Math.abs(x1 - x0) / S) * 64 }); A.gone = 0.05; A.x = x1; A.f = gy(x1); return; }
       if (A.kind === "rocket" && !A.vanished) { // one punch at the floor, and the floor does the rest
-        A.vanished = 1; puff(A, "quake"); return leap(A, A.x + A.d * Math.max(S * 1.9, Math.abs(A.v) * 0.6), S * 0.75, "flip"); }
+        if (reach(0.55, S)) { A.vanished = 1; puff(A, "quake"); return lunge(Math.max(S * 1.9, Math.abs(A.v) * 0.6), S * 0.75, "flip"); } A.boost = 0.45; return; }
       if (A.person || rand() < 0.4) { A.boost = 0.45; return; }
-      if (!fleeing && !HOVER[A.kind]) return leap(A, R.x + R.v * 0.32, S * 0.42 * A.j, "pounce"); // pounce where it'll be
+      if (!fleeing && !HOVER[A.kind]) return lunge(S * 2.6, S * 0.42 * A.j, "pounce"); // a pounce that comes down right on its heels
       A.boost = 0.4;
     };
-    return { now: () => n, S, u, rand, fx, gy, mk, leap, step, rec, pose, puff, special, settle, tick: () => { n++; }, at: () => n };
+    return { now: () => n, S, u, rand, fx, gy, mk, near, over, duck, apart, leap, step, rec, pose, puff, special, settle, tick: () => { n++; }, at: () => n };
   }
 
   function tag(o) {
@@ -137,40 +171,48 @@ window.Moves = (() => {
     const act = (P, name, i) => { const c = window.Acts && P.person && window.Acts.get(name); if (!c) return false; const f = Math.min(c.n - 1, Math.floor((i / HZ) * window.Acts.FPS)); for (const q of c.cues) if (Math.round(q.t * HZ) === i) w.puff(P, q.name); P.lift = c.frames[f].up * S / 64; w.rec(P, "k:" + name, f, 0, c.frames[f].e); P.lift = null; return true; };
     const both = (sec, fc, fr) => { for (let i = 0; i < Math.round(sec * HZ); i++) { fc(i); fr(i); w.tick(); } };
     const legs = rand() < 0.6 ? 2 : 1;
-    let catches = 0;
+    let catches = 0, home = o.home;
     for (let leg = 0; leg < legs; leg++) {
       // wind-up: the chaser crouches, the runner gets the idea and bolts
       C.eyes = "focus"; R.eyes = "surprised"; C.d = sgn(R.x - C.x); C.v = R.v = 0; let dir = -sgn(C.x - R.x);
       const room = (d) => (d > 0 ? o.hi - R.x : R.x - o.lo); if (room(dir) < S * 1.2 && room(-dir) > S * 2) { dir = -dir; }
       both(0.42, () => w.rec(C, "crouch"), (i) => { R.d = i < 14 ? sgn(C.x - R.x) : dir; w.rec(R, i > 16 && !HOVER[R.kind] ? "crouch" : "stand"); });
-      R.eyes = "open"; R.leaps = R.dodge; if (sgn(C.x - R.x) === dir) w.leap(R, C.x + dir * S * 1.3, S * 1.1 * Math.max(1, R.j * 0.9), "flip");
-      let t = 0, caught = false, nextLeap = 1.7; const edge = clamp((C.top / R.top - 1) * 1.6, -0.8, 0.8), cap = 4.4 + rand() * 1.6, tire = clamp(0.35 - edge, 0.05, 1.1);
-      while (t < cap) {
+      R.eyes = "open"; R.leaps = R.dodge; C.duck = R.duck = 0; C.mind = R; R.mind = C;
+      if (sgn(C.x - R.x) === dir && !w.over(R, C)) dir = -dir; // over its head and away
+      let t = 0, caught = false; const edge = clamp((C.top / R.top - 1) * 1.6, -0.8, 0.8), cap = 4.4 + rand() * 1.6, tire = clamp(0.35 - edge, 0.05, 1.1); let nextLeap = 1.7;
+      while (t < cap || R.air || C.air || C.duck) {
         t += DT;
         // ---- the one running away
         const gap = Math.abs(R.x - C.x), toC = sgn(C.x - R.x); let rTop = R.top * (1 - 0.03 * t);
-        if (!R.air && !R.roll && !R.gone) {
+        if (!R.air && !R.roll && !R.gone && !C.duck) {
           const stop = (R.v * R.v) / (2.7 * R.acc) + S * 0.25;
           if (room(dir) < stop) dir = -dir; // out of floor: turn around
-          const lead = S * 0.75 + (Math.abs(R.v) + Math.abs(C.v)) * 0.16;
+          const closing = toC === dir ? Math.abs(R.v) + Math.max(0, -C.v * dir) : 0;
           if (t > nextLeap && R.leaps < R.dodge) { R.leaps++; nextLeap = t + 1.7; }
           if (R.leaps > 0 && C.gone <= 0) {
-            if (toC === dir && gap < lead) { R.leaps--; w.leap(R, C.x + C.v * 0.35 + dir * S * (1.45 + 0.5 * rand()), S * 1.15, "flip"); } // straight over its head
-            else if (toC !== dir && gap < S * 0.95 && R.cd <= 0) { if (rand() < 0.8 && room(-dir) > S * 2.2) { R.leaps--; R.cd = 0.5; dir = -dir; w.leap(R, C.x + C.v * 0.28 + dir * S * 1.35, S * 1.12, "flip"); } else w.special(R, C, true); }
+            if (toC === dir && gap < S * 1.05 + closing * 0.24) { if (w.over(R, C)) { R.leaps--; nextLeap = t + 1.7; } } // straight over its head
+            else if (toC !== dir && gap < S * 1.15 && R.cd <= 0) { if (rand() < 0.4 && room(-dir) > S * 2.6 && w.over(R, C)) { R.leaps--; R.cd = 0.9; dir = -dir; } else w.special(R, C, true); }
           }
           if (toC !== dir && gap > S * 3.4) rTop *= 0.72; // (so far ahead it can afford to look back)
         }
         // ---- the one doing the chasing, a beat behind what it sees
         const seen = R.air ? R.x + R.v * (R.air.T - R.air.t) * 0.7 : R.trail[0] + R.v * 0.1, cd = Math.abs(seen - C.x) < S * 0.12 ? C.d : sgn(seen - C.x);
-        if (!C.air && !C.roll && !C.gone && t > 0.5 && C.cd <= 0 && cd === C.d && gap > S * 1.2 && gap < S * 3) { if (!R.air) w.special(C, R, false); }
-        if (t > 0.3) w.step(C, cd, C.top * (1 - tire * Math.max(0, t - 2.2) * 0.12)); else w.rec(C, "crouch");
+        if (C.duck) w.duck(C, R);
+        else {
+          if (!C.air && !C.roll && !C.gone && !R.air && t > 0.5 && C.cd <= 0 && cd === C.d && sgn(R.x - C.x) === cd && R.v * cd > 0 && room(cd) > S * 1.6 + Math.abs(R.v) * 0.7 && gap > S * 1.5 && gap < S * 3.4) w.special(C, R, false);
+          if (t > 0.3) w.step(C, cd, C.top * (1 - tire * Math.max(0, t - 2.2) * 0.12)); else w.rec(C, "crouch");
+        }
         w.step(R, dir, rTop); w.tick();
-        if (t > 0.9 && gap < S * 0.5 && Math.abs(C.f - R.f) < S * 0.45 && C.gone <= 0 && R.gone <= 0 && !R.air && !R.roll) { caught = true; break; }
+        // close enough to touch, both with their feet down: that's a tag
+        const onFeet = !C.air && !R.air && !C.roll && !R.roll && C.gone <= 0 && R.gone <= 0 && !C.duck;
+        const reachIt = Math.max(C.held || -9, R.held || -9) > w.now() - 3 && Math.abs(R.v) < 40 * u ? S * 1.7 : w.near * 1.12; // (cornered at the edge of the Dock: a stretch will do)
+        if (t > 0.7 && onFeet && Math.abs(R.x - C.x) < reachIt && Math.abs(C.f - R.f) < S * 0.7) { caught = true; break; }
+        w.apart(C, R);
       }
       if (caught) {
         catches++; winner = C.who;
         // got you! the runner tumbles on, the chaser pulls up with a hop
-        const d = sgn(R.v || C.v || 1), up0 = R.up, over = clamp(R.x + d * S * 1.15, o.lo, o.hi), x0 = R.x, cx = Math.abs(over - C.x) < S * 0.9 ? clamp(over - d * S * 1.05, o.lo, o.hi) : C.x, c0 = C.x;
+        const d = sgn(R.x - C.x), up0 = R.up, over = clamp(R.x + d * S * 1.15, o.lo, o.hi), x0 = R.x, cx = Math.abs(over - C.x) < S * 1.05 ? clamp(over - d * S * 1.05, o.lo, o.hi) : C.x, c0 = C.x;
         R.v = C.v = 0; R.air = C.air = null; R.roll = C.roll = 0; w.puff(R, "land"); w.puff(R, "bang"); R.d = d; C.d = d;
         both(0.62, (i) => { const q = Math.min(1, i / 24); C.x = c0 + (cx - c0) * (1 - (1 - q) ** 2); w.settle(C); w.rec(C, "crouch", 0, 0, "happy"); },
           (i) => { const q = Math.min(1, i / 30), e = 1 - (1 - q) ** 2; R.x = x0 + (over - x0) * e; w.settle(R); R.up = Math.max(up0 * Math.max(0, 1 - i / 9), Math.abs(Math.sin(q * Math.PI * 2)) * S * 0.16 * (1 - q)); w.rec(R, SPIN[R.id] && q < 1 ? "tuck" : "crouch", Math.floor(e * 15) % 8, SPIN[R.id] ? 0 : Math.sin(q * Math.PI * 3) * 14 * (1 - q), "dizzy"); });
@@ -180,18 +222,32 @@ window.Moves = (() => {
     }
     // it's over: somebody's puffed out, somebody's delighted
     const W = winner === "a" ? A : B, L = W === A ? B : A;
-    for (let i = 0; i < 50; i++) { for (const P of [W, L]) w.step(P, 0, 0); w.tick(); }
+    for (let i = 0; i < 50; i++) { for (const P of [W, L]) w.step(P, 0, 0); w.tick(); w.apart(C, R); }
     for (const P of [W, L]) { P.v = 0; P.air = null; P.roll = 0; P.gone = 0; w.settle(P); }
     W.d = sgn(L.x - W.x); L.d = -W.d; w.puff(W, "spark");
     both(W.person ? 1.7 : 1.1, (i) => { if (act(W, WIN[W.id], i)) return; const h = W.person ? 0 : Math.abs(Math.sin((i / 28) * Math.PI)) * S * 0.16; w.settle(W); W.up = h; w.rec(W, W.person ? "cheer" : h > S * 0.05 ? "air" : "front", Math.floor(i / 9) % 2, 0, "happy"); },
       (i) => { if (i === 8 || i === 32) w.puff(L, "puff"); w.settle(L); w.rec(L, "sit", 0, 0, "closed"); });
     // and back next to each other
     if (o.home) {
-      A.eyes = B.eyes = "open"; const goal = { a: o.home.a, b: o.home.b };
-      for (let i = 0; i < 60 * 9; i++) { let busy = false; for (const P of [A, B]) { const left = goal[P.who] - P.x, near = Math.abs(left) < 5; if (near && !P.air && !P.roll) { P.v = 0; P.x = goal[P.who]; w.settle(P); P.d = P === A ? sgn(goal.b - goal.a) : sgn(goal.a - goal.b); w.rec(P, "stand"); } else { busy = true; if (P.kind === "ninja" || P.air) P.roll = P.air ? P.roll : 0; w.step(P, sgn(left), Math.min(230 * u, Math.abs(left) * 5 + 30 * u)); } } w.tick(); if (!busy) break; }
-      for (const P of [A, B]) { P.x = goal[P.who]; P.f = w.gy(P.x); P.d = P === A ? sgn(goal.b - goal.a) : sgn(goal.a - goal.b); w.rec(P, "stand"); } w.tick();
+      A.eyes = B.eyes = "open"; const goal = { a: o.home.a, b: o.home.b }, pace = 230 * u, still = (P) => !P.air && !P.roll;
+      let order = sgn(goal.b - goal.a); A.mind = B; B.mind = null; A.home = 1; // (heading home)
+      const walk = (P, x) => { const left = x - P.x; P.aim = x; if (Math.abs(left) < 5 && still(P)) { P.v = 0; P.x = x; w.settle(P); w.rec(P, "stand"); return true; } if (P.kind === "ninja" || P.air) P.roll = P.air ? P.roll : 0; w.step(P, sgn(left), Math.min(pace, Math.abs(left) * 5 + 30 * u)); return false; };
+      // on each other's side? One hops over the other, instead of walking through them
+      for (let go = 0; go < 2 && sgn(B.x - A.x) !== order; go++) {
+        const d = sgn(L.x - W.x), roomPast = (P, Q) => (sgn(Q.x - P.x) > 0 ? o.hi - Q.x : Q.x - o.lo) > S * 1.2, J = roomPast(W, L) ? W : L, K = J === W ? L : W, from = clamp(K.x + sgn(J.x - K.x) * S * 1.35, o.lo, o.hi);
+        if (Math.abs(J.x - K.x) > S * 1.4) for (let i = 0; i < HZ * 6; i++) { K.d = sgn(J.x - K.x); w.rec(K, "stand"); const there = walk(J, from); w.tick(); w.apart(J, K); if (there) break; }
+        J.d = sgn(K.x - J.x); K.d = -J.d; J.v = K.v = 0; J.aim = K.aim = null; J.mind = K.mind = null; both(0.24, () => w.rec(J, "crouch", 0, 0, "focus"), () => w.rec(K, "stand", 0, 0, "surprised"));
+        K.duck = 0; if (!w.over(J, K, "flip", 2.1) && !w.over(K, J, "flip", 2.1)) break; const [X, Y] = J.air ? [J, K] : [K, J];
+        while (X.air || X.roll > 0 || Y.duck) { w.step(X, 0, 0); if (Y.duck) w.duck(Y, X); else w.rec(Y, "stand", 0, 0, "happy"); w.tick(); w.apart(Y, X); }
+      }
+      // (no room for that: then this is their side now. Whoever plays this looks at track.home)
+      if (sgn(B.x - A.x) !== order) { [goal.a, goal.b] = [goal.b, goal.a]; order = -order; }
+      for (let i = 0; i < 60 * 9; i++) { let busy = false; for (const P of [A, B]) { const Q = P === A ? B : A, dir = sgn(goal[P.who] - P.x), gap = (Q.x - P.x) * dir;
+          if (gap > 0 && gap < S * 0.98 && Math.abs(goal[P.who] - P.x) >= 5 && still(P)) { P.v *= 0.8; P.x = clamp(P.x + P.v * DT, o.lo, o.hi); w.settle(P); w.rec(P, "stand"); busy = true; } // (after you)
+          else if (walk(P, goal[P.who])) P.d = P === A ? order : -order; else busy = true; } w.tick(); if (!busy) break; w.apart(A, B); }
+      for (const P of [A, B]) { P.x = goal[P.who]; P.f = w.gy(P.x); P.d = P === A ? order : -order; w.rec(P, "stand"); } w.tick(); home = goal;
     }
-    return { n: A.t.x.length, a: A.t, b: B.t, fx: w.fx, winner, catches };
+    return { n: A.t.x.length, a: A.t, b: B.t, fx: w.fx, winner, catches, home };
   }
 
   // showing off alone: a dash out with its own trick in the middle, a skid, a pose

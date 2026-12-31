@@ -18,7 +18,7 @@ window.__TAURI__ = {
   core: { invoke: async (c, a) => { if (c === "place_window") { const sized = a.w !== W0.w || a.h !== W0.h; Object.assign(W0, a); if (sized) window.dispatchEvent(new Event("resize")); /* (a real window reports its new size) */ moves.push({ ...a, t: performance.now() }); } return c === "pointer" ? [mouse.x, mouse.y, mouse.down] : null; } },
 };
 </script>
-<script src="../src/pixel.js"></script><script src="../src/cover.js"></script><script src="../src/fx.js"></script><script src="../src/moves.js"></script><script src="../src/acts.js"></script><script src="../src/life.js"></script><script src="../src/feel.js"></script><script src="../src/together.js"></script><script src="../src/cosmetics.js"></script><script src="../src/voice.js"></script>
+<script src="../src/pixel.js"></script><script src="../src/cover.js"></script><script src="../src/fx.js"></script><script src="../src/moves.js"></script><script src="../src/acts.js"></script><script src="../src/life.js"></script><script src="../src/feel.js"></script><script src="../src/together.js"></script><script src="../src/cosmetics.js"></script><script src="../src/lines.js"></script><script src="../src/voice.js"></script>
 <script>document.write('<script src="../src/visitor.js?t=' + Date.now() + '"><\/script>');</script>
 <script>
 (async () => {
